@@ -175,14 +175,23 @@ Relax = 4 × (TIME_ON + TIME_OFF) = 668ms
 
 ### Built-in Profiles
 
-| ID  | Profile     | Jitter | Mirror | Description                              |
-| --- | ----------- | ------ | ------ | ---------------------------------------- |
-| 1   | Regular vCR | 0%     | No     | Non-mirrored, no jitter                  |
-| 2   | Noisy vCR   | 23.5%  | Yes    | Mirrored, default research protocol      |
-| 3   | Hybrid vCR  | 23.5%  | No     | Non-mirrored with jitter                 |
-| 4   | Custom vCR  | 23.5%  | No     | Variable amplitude & freq randomization  |
-| 5   | Gentle      | 15%    | Yes    | Lower amplitude, sequential (v2)         |
-| 6   | Quick Test  | 23.5%  | Yes    | 5-minute session for testing (v2)        |
+| ID  | Profile     | Jitter | Mirror | Description                                    |
+| --- | ----------- | ------ | ------ | ---------------------------------------------- |
+| 1   | Regular vCR | 0%     | No     | Non-mirrored, no jitter                        |
+| 2   | Noisy vCR   | 23.5%  | Yes    | Mirrored, default research protocol            |
+| 3   | Hybrid vCR  | 23.5%  | No     | Non-mirrored with jitter                       |
+| 4   | Custom vCR  | 23.5%  | No     | Variable amplitude & frequency randomization   |
+| 5   | Gentle      | 15%    | Yes    | Lower amplitude, sequential (v2)               |
+| 6   | Quick Test  | 23.5%  | Yes    | 5-minute session for testing (v2)              |
+
+### Custom vCR Frequency Randomization
+
+The Custom vCR profile includes motor frequency randomization:
+
+- **Frequency Range**: 210-260 Hz in 5 Hz steps
+- **Timing**: Randomized at the start of each pattern cycle
+- **Per-Finger**: Each finger receives an independent random frequency
+- **Bilateral Sync**: PRIMARY computes frequencies and sends to SECONDARY via BUZZ command
 
 ### Custom Parameters
 

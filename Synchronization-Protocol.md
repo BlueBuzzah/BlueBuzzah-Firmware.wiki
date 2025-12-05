@@ -45,7 +45,7 @@ COMMAND_TYPE:sequence_id:timestamp[:data]\n
 
 ```
 HEARTBEAT:1:1234567890\n
-BUZZ:42:1234567890:0|100|dur|100\n
+BUZZ:42:1234567890:0|100|100|235\n
 PING:5:1234567890\n
 PONG:5:1234599000\n
 ```
@@ -109,7 +109,7 @@ Motor activation command from PRIMARY to SECONDARY.
 ### Format
 
 ```
-BUZZ:sequence_id:timestamp:finger|amplitude|duration_ms\n
+BUZZ:sequence_id:timestamp:finger|amplitude|duration_ms|frequency_hz\n
 ```
 
 | Field | Range | Description |
@@ -117,14 +117,22 @@ BUZZ:sequence_id:timestamp:finger|amplitude|duration_ms\n
 | finger | 0-3 | Finger index (Index, Middle, Ring, Pinky) |
 | amplitude | 0-100 | Intensity percentage |
 | duration_ms | 10-1000 | Motor ON time in milliseconds |
+| frequency_hz | 210-260 | Motor frequency in Hz (Custom vCR) |
 
 ### Example
 
 ```
-BUZZ:42:1234567890:0|100|100\n
+BUZZ:42:1234567890:0|100|100|235\n
 ```
 
-Activates finger 0 (Index) at 100% amplitude for 100ms.
+Activates finger 0 (Index) at 100% amplitude for 100ms at 235Hz.
+
+### Frequency Randomization
+
+For Custom vCR profile, motor frequency is randomized at the start of each pattern cycle:
+- Range: 210-260 Hz in 5 Hz steps (210, 215, 220, ..., 260)
+- Each finger gets an independent random frequency
+- PRIMARY computes frequencies and sends to SECONDARY via BUZZ command
 
 ## Heartbeat Protocol
 
@@ -236,7 +244,7 @@ Factory methods for creating commands:
 
 ```cpp
 SyncCommand::createHeartbeat(sequenceId);
-SyncCommand::createBuzz(sequenceId, finger, amplitude, durationMs);
+SyncCommand::createBuzz(sequenceId, finger, amplitude, durationMs, frequencyHz);
 SyncCommand::createPing(sequenceId);
 SyncCommand::createPong(sequenceId);
 SyncCommand::createStartSession(sequenceId);
@@ -248,10 +256,10 @@ SyncCommand::createStopSession(sequenceId);
 ### Serialization
 
 ```cpp
-SyncCommand cmd = SyncCommand::createBuzz(42, 0, 100, 100);
+SyncCommand cmd = SyncCommand::createBuzz(42, 0, 100, 100, 235);
 char buffer[128];
 cmd.serialize(buffer, sizeof(buffer));
-// Result: "BUZZ:42:1234567890:0|100|dur|100"
+// Result: "BUZZ:42:1234567890:0|100|100|235"
 ```
 
 ### Deserialization

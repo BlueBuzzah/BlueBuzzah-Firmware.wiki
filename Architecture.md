@@ -296,9 +296,9 @@ sequenceDiagram
     PE->>PS: Start macrocycle
 
     loop Each burst
-        PE->>PE: Execute buzz (left)
-        PS->>SS: BUZZ(finger, amplitude)
-        SS->>SE: Execute buzz (right)
+        PE->>PE: Execute buzz (PRIMARY)
+        PS->>SS: BUZZ(finger, amplitude, frequency)
+        SS->>SE: Execute buzz (SECONDARY)
     end
 ```
 
