@@ -38,13 +38,11 @@ COMMAND_NAME:ARG1:ARG2:...\x04
 ### Responses
 
 ```
-KEY1:VALUE1\n
-KEY2:VALUE2\n
-\x04
+KEY1:VALUE1\nKEY2:VALUE2\n\x04
 ```
 
-- KEY:VALUE pairs, one per line
-- All responses end with `\x04`
+- KEY:VALUE pairs separated by `\n` (newline)
+- All responses end with `\x04` (EOT character)
 - Errors: First line is `ERROR:description`
 
 ### Example
@@ -77,13 +75,7 @@ Get comprehensive device information.
 **Response:**
 
 ```
-ROLE:PRIMARY
-NAME:BlueBuzzah
-FW:2.0.0
-BATP:3.72
-BATS:3.68
-STATUS:IDLE
-\x04
+ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:2.0.0\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
 ```
 
 | Field  | Description                          |
@@ -104,9 +96,7 @@ Get battery voltage for both gloves.
 **Response:**
 
 ```
-BATP:3.72
-BATS:3.68
-\x04
+BATP:3.72\nBATS:3.68\n\x04
 ```
 
 **Battery Thresholds:**
@@ -126,8 +116,7 @@ Connection test for latency measurement.
 **Response:**
 
 ```
-PONG
-\x04
+PONG:\n\x04
 ```
 
 ## Therapy Profile Commands
@@ -141,10 +130,7 @@ List available therapy profiles.
 **Response:**
 
 ```
-PROFILE:1:Regular VCR
-PROFILE:2:Noisy VCR
-PROFILE:3:Hybrid VCR
-\x04
+PROFILE:1:Regular VCR\nPROFILE:2:Noisy VCR\nPROFILE:3:Hybrid VCR\n\x04
 ```
 
 ### PROFILE_LOAD
@@ -164,16 +150,13 @@ Load therapy profile by ID.
 **Response (Success):**
 
 ```
-STATUS:LOADED
-PROFILE:Noisy VCR
-\x04
+STATUS:REBOOTING\nPROFILE:Noisy VCR\n\x04
 ```
 
 **Response (Error):**
 
 ```
-ERROR:Invalid profile ID
-\x04
+ERROR:Invalid profile ID\n\x04
 ```
 
 > [!WARNING]
@@ -188,17 +171,7 @@ Get current profile settings.
 **Response:**
 
 ```
-TYPE:LRA
-FREQ:250
-ON:0.100
-OFF:0.067
-SESSION:120
-AMPMIN:50
-AMPMAX:100
-PATTERN:RNDP
-MIRROR:True
-JITTER:23.5
-\x04
+TYPE:LRA\nFREQ:250\nON:0.100\nOFF:0.067\nSESSION:120\nAMPMIN:50\nAMPMAX:100\nPATTERN:RNDP\nMIRROR:1\nJITTER:23.5\n\x04
 ```
 
 ### PROFILE_CUSTOM
@@ -210,12 +183,7 @@ Set custom therapy parameters.
 **Response:**
 
 ```
-STATUS:CUSTOM_LOADED
-ON:0.150
-OFF:0.080
-FREQ:210
-JITTER:10
-\x04
+STATUS:CUSTOM_LOADED\n\x04
 ```
 
 Only include parameters you want to change. Omitted parameters use current values.
@@ -231,8 +199,7 @@ Start therapy session.
 **Response (Success):**
 
 ```
-SESSION_STATUS:RUNNING
-\x04
+SESSION_STATUS:RUNNING\n\x04
 ```
 
 **Prerequisites:**
@@ -250,8 +217,7 @@ Pause active session.
 **Response:**
 
 ```
-SESSION_STATUS:PAUSED
-\x04
+SESSION_STATUS:PAUSED\n\x04
 ```
 
 **Effect:** Motors stop immediately, timer frozen, LED flashes yellow.
@@ -265,8 +231,7 @@ Resume paused session.
 **Response:**
 
 ```
-SESSION_STATUS:RUNNING
-\x04
+SESSION_STATUS:RUNNING\n\x04
 ```
 
 ### SESSION_STOP
@@ -278,8 +243,7 @@ Stop active session.
 **Response:**
 
 ```
-SESSION_STATUS:IDLE
-\x04
+SESSION_STATUS:IDLE\n\x04
 ```
 
 **Effect:** Therapy stops, motors off, session cleared, allows profile changes.
@@ -293,11 +257,7 @@ Get current session status and progress.
 **Response (RUNNING):**
 
 ```
-SESSION_STATUS:RUNNING
-ELAPSED:300
-TOTAL:7200
-PROGRESS:4
-\x04
+SESSION_STATUS:RUNNING\nELAPSED:300\nTOTAL:7200\nPROGRESS:4\n\x04
 ```
 
 | Field          | Description                           |
@@ -321,9 +281,7 @@ Set individual therapy parameter.
 **Response:**
 
 ```
-PARAM:ON
-VALUE:0.150
-\x04
+PARAM:ON\nVALUE:0.150\n\x04
 ```
 
 Use `PROFILE_CUSTOM` for multiple parameters, `PARAM_SET` for single changes.
@@ -339,8 +297,7 @@ Enter calibration mode.
 **Response:**
 
 ```
-MODE:CALIBRATION
-\x04
+MODE:CALIBRATION\n\x04
 ```
 
 ### CALIBRATE_BUZZ
@@ -373,10 +330,7 @@ Test individual finger motor.
 **Response:**
 
 ```
-FINGER:0
-INTENSITY:80
-DURATION:500
-\x04
+FINGER:0\nINTENSITY:80\nDURATION:500\n\x04
 ```
 
 PRIMARY automatically relays commands for fingers 4-7 to SECONDARY.
@@ -390,8 +344,7 @@ Exit calibration mode.
 **Response:**
 
 ```
-MODE:NORMAL
-\x04
+MODE:NORMAL\n\x04
 ```
 
 ## System Commands
@@ -405,11 +358,7 @@ List available commands.
 **Response:**
 
 ```
-COMMAND:INFO
-COMMAND:BATTERY
-...
-COMMAND:HELP
-\x04
+COMMAND:INFO\nCOMMAND:BATTERY\n...\nCOMMAND:HELP\n\x04
 ```
 
 ### RESTART
@@ -421,8 +370,7 @@ Reboot glove to menu mode.
 **Response:**
 
 ```
-STATUS:REBOOTING
-\x04
+STATUS:REBOOTING\n\x04
 ```
 
 > [!NOTE]
