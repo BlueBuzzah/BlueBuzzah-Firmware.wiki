@@ -206,7 +206,7 @@ SECONDARY -→ ACK:12320
 PRIMARY -→ VCR_START
 ```
 
-This ensures sub-10ms bilateral synchronization before therapy begins.
+This ensures sub-5ms bilateral synchronization before therapy begins.
 
 ## Timing Analysis
 

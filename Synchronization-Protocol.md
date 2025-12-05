@@ -1,6 +1,6 @@
 # Synchronization Protocol
 
-PRIMARY-SECONDARY bilateral synchronization protocol for sub-10ms coordinated therapy.
+PRIMARY-SECONDARY bilateral synchronization protocol for sub-5ms coordinated therapy.
 
 **Version:** 2.0.0 (Command-Driven Architecture)
 
