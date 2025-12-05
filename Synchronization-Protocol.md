@@ -1,219 +1,130 @@
 # Synchronization Protocol
 
-PRIMARY-SECONDARY bilateral synchronization protocol for sub-5ms coordinated therapy.
+PRIMARY-SECONDARY bilateral synchronization protocol for coordinated therapy.
 
-**Version:** 2.0.0 (Command-Driven Architecture)
+**Implementation**: `sync_protocol.h`, `sync_protocol.cpp`
 
 ## Overview
 
 ### Core Principles
 
-1. **PRIMARY commands, SECONDARY obeys**: Explicit commands before every action
-2. **Scheduled execution**: Commands include timing information
-3. **Safety timeout**: SECONDARY halts if PRIMARY disconnects (10s timeout)
+1. **PRIMARY commands, SECONDARY obeys**: All motor activations initiated by PRIMARY
+2. **Dynamic latency measurement**: PING/PONG with EMA smoothing
+3. **Heartbeat monitoring**: Connection health via periodic heartbeats
 
-### Synchronization Accuracy
+### Sync Command Types
 
-| Metric                    | Value         |
-| ------------------------- | ------------- |
-| BLE latency (nominal)     | 7.5ms         |
-| BLE latency (compensated) | +21ms offset  |
-| Execution jitter          | ±10-20ms      |
-| **Total bilateral sync**  | **±7.5-20ms** |
+| Command | Direction | Purpose |
+|---------|-----------|---------|
+| `START_SESSION` | P→S | Begin therapy session |
+| `PAUSE_SESSION` | P→S | Pause active session |
+| `RESUME_SESSION` | P→S | Resume paused session |
+| `STOP_SESSION` | P→S | End therapy session |
+| `BUZZ` | P→S | Activate motor |
+| `DEACTIVATE` | P→S | Deactivate motor |
+| `HEARTBEAT` | P→S | Connection keepalive |
+| `PING` | P→S | Latency measurement request |
+| `PONG` | S→P | Latency measurement response |
 
-Human perception threshold is 20-40ms. vCR therapy requires <50ms. BlueBuzzah achieves 7.5-20ms.
+## Message Format
 
-## Connection Establishment
-
-### Phase 1: BLE Connection
-
-**PRIMARY Sequence:**
-
-1. Initialize Bluefruit stack
-2. Start advertising as "BlueBuzzah"
-3. Wait for SECONDARY connection (30s timeout)
-4. Optionally wait for phone connection
-
-**SECONDARY Sequence:**
-
-1. Initialize Bluefruit as Central
-2. Scan for "BlueBuzzah"
-3. Connect to PRIMARY
-4. Send READY message
-
-### Message Flow
-
-```mermaid
-sequenceDiagram
-    participant P as PRIMARY
-    participant S as SECONDARY
-
-    Note over P: Power on
-    P->>P: Advertise "BlueBuzzah"
-
-    Note over S: Power on
-    S->>S: Scan for "BlueBuzzah"
-
-    S->>P: Connect
-    Note over P,S: BLE Connection Established
-
-    S->>P: READY
-    P->>S: FIRST_SYNC:12345
-    Note over S: Calculate time offset
-    S->>P: ACK
-    P->>S: VCR_START
-
-    Note over P,S: Therapy Session Begins
-```
-
-## Time Synchronization
-
-### Initial Sync (FIRST_SYNC)
-
-**Purpose:** Establish common time reference
-
-**PRIMARY sends:**
+All sync messages follow this format:
 
 ```
-FIRST_SYNC:12345\n
+COMMAND_TYPE:sequence_id:timestamp[:data]\n
 ```
 
-Where `12345` is the PRIMARY's `millis()` timestamp.
+| Field | Type | Description |
+|-------|------|-------------|
+| COMMAND_TYPE | string | Command name (e.g., BUZZ, PING) |
+| sequence_id | uint32 | Monotonically increasing ID |
+| timestamp | uint64 | Microseconds since boot |
+| data | key\|value pairs | Optional payload (pipe-delimited) |
 
-**SECONDARY receives:**
-
-1. Extract PRIMARY timestamp
-2. Get local timestamp
-3. Apply +21ms BLE compensation
-4. Calculate and store time offset
-5. Send `ACK\n`
-
-### Why +21ms Compensation?
-
-- Measured BLE transmission latency: 7.5-35ms
-- Average observed latency: 21ms
-- Applied as fixed offset for deterministic sync
-
-## Command-Driven Execution
-
-### BUZZ Protocol
-
-The core synchronization mechanism.
-
-**Message Format:**
+### Examples
 
 ```
-BUZZ:sequence_id:timestamp:finger|amplitude
+HEARTBEAT:1:1234567890\n
+BUZZ:42:1234567890:0|100|dur|100\n
+PING:5:1234567890\n
+PONG:5:1234599000\n
 ```
-
-**Example:**
-
-```
-BUZZ:42:5000000:0|100
-```
-
-- `42` = sequence ID
-- `5000000` = timestamp (microseconds)
-- `0` = finger index
-- `100` = amplitude percentage
-
-### Execution Flow
-
-```mermaid
-sequenceDiagram
-    participant P as PRIMARY
-    participant S as SECONDARY
-
-    P->>S: BUZZ:0|100
-    Note over P: Schedules local execution<br/>delayed by measured latency
-    Note over S: Receives, executes immediately
-    P->>P: Execute local buzz
-    Note over P,S: Both motors activate within ~10ms
-```
-
-### SECONDARY Safety Timeout
-
-If no BUZZ received within 10 seconds:
-
-1. Log error: "BUZZ timeout! PRIMARY disconnected"
-2. Stop all motors immediately
-3. Set LED to red
-4. Halt (requires restart)
 
 ## PING/PONG Latency Measurement
 
-Runtime latency measurement for dynamic compensation.
+Runtime latency measurement for synchronization compensation.
 
-### Protocol
+### Protocol Flow
 
-**PRIMARY → SECONDARY:**
+```mermaid
+sequenceDiagram
+    participant P as PRIMARY
+    participant S as SECONDARY
 
-```
-PING:sequence_id:timestamp_us
-```
-
-**SECONDARY → PRIMARY (immediate):**
-
-```
-PONG:sequence_id:timestamp_us
+    P->>S: PING:seq:timestamp
+    Note over S: Receives, responds immediately
+    S->>P: PONG:seq:timestamp
+    Note over P: Calculate RTT<br/>One-way = RTT / 2
 ```
 
 ### Measurement Algorithm
 
+PRIMARY measures round-trip time and calculates one-way latency:
+
 ```cpp
-// PRIMARY measures round-trip time
-uint32_t rtt = current_time - ping_time;
+uint32_t rtt = pong_received_time - ping_sent_time;
 uint32_t oneWayLatency = rtt / 2;
+```
 
-// EMA smoothing (α = 0.3)
-smoothedLatency = (3 * oneWayLatency + 7 * smoothedLatency) / 10;
+### EMA Smoothing
 
-// Outlier rejection (>2x current average)
-if (oneWayLatency > 2 * smoothedLatency) {
-    return;  // Reject outlier
+Latency values are smoothed using Exponential Moving Average:
+
+| Parameter | Value | Description |
+|-----------|-------|-------------|
+| Alpha (α) | 0.3 | Smoothing factor (3/10) |
+| MIN_SAMPLES | 3 | Minimum samples before using smoothed value |
+| OUTLIER_MULT | 2 | Reject if > 2x current average |
+
+```cpp
+// EMA formula: new = α * measured + (1-α) * previous
+smoothedLatency = (3 * oneWay + 7 * smoothedLatency) / 10;
+
+// Outlier rejection
+if (oneWay > 2 * smoothedLatency) {
+    return;  // Reject spike, keep previous value
 }
 ```
 
-### Usage During Therapy
+### Usage
 
-- PING/PONG probing occurs at macrocycle boundaries
-- PRIMARY schedules local motor activation delayed by `smoothedLatency`
-- Hardware TIMER2 provides microsecond precision
+- PING/PONG probing occurs periodically during therapy
+- PRIMARY uses smoothed latency to schedule local motor activation
+- Ensures both gloves buzz within acceptable sync window
 
-## Parameter Synchronization
+## BUZZ Command
 
-### PARAM_UPDATE Protocol
+Motor activation command from PRIMARY to SECONDARY.
 
-When therapy parameters change, PRIMARY broadcasts to SECONDARY.
-
-**Format:**
+### Format
 
 ```
-PARAM_UPDATE:KEY1:VALUE1:KEY2:VALUE2:...\n
+BUZZ:sequence_id:timestamp:finger|amplitude|duration_ms\n
 ```
 
-**Example:**
+| Field | Range | Description |
+|-------|-------|-------------|
+| finger | 0-3 | Finger index (Index, Middle, Ring, Pinky) |
+| amplitude | 0-100 | Intensity percentage |
+| duration_ms | 10-1000 | Motor ON time in milliseconds |
+
+### Example
 
 ```
-PARAM_UPDATE:TIME_ON:150:TIME_OFF:80:JITTER:10\n
+BUZZ:42:1234567890:0|100|100\n
 ```
 
-### Trigger Scenarios
-
-| Trigger        | Parameters Sent         |
-| -------------- | ----------------------- |
-| PROFILE_LOAD   | All parameters          |
-| PROFILE_CUSTOM | Changed parameters only |
-| PARAM_SET      | Single parameter        |
-
-### SECONDARY Response
-
-```
-ACK_PARAM_UPDATE\n
-```
-
-> [!NOTE]
-> Fire-and-forget design. No verification that both gloves have identical profiles. Identical validation logic on both sides ensures consistency.
+Activates finger 0 (Index) at 100% amplitude for 100ms.
 
 ## Heartbeat Protocol
 
@@ -221,171 +132,138 @@ Connection health monitoring during therapy.
 
 ### Parameters
 
-| Parameter | Value                |
-| --------- | -------------------- |
-| Interval  | 2 seconds            |
-| Timeout   | 6 seconds (3 missed) |
+| Parameter | Value |
+|-----------|-------|
+| Interval | 2 seconds (`HEARTBEAT_INTERVAL_MS`) |
+| Timeout | 6 seconds (`HEARTBEAT_TIMEOUT_MS`) |
 
-### Message Format
+### Format
 
 ```
-SYNC:HEARTBEAT:ts|<timestamp_microseconds>
+HEARTBEAT:sequence_id:timestamp\n
 ```
-
-### SECONDARY Monitoring
-
-```cpp
-if (millis() - lastHeartbeatReceived > 6000) {
-    // PRIMARY connection lost
-    stateMachine.transitionTo(CONNECTION_LOST);
-    hardware.stopAllMotors();
-}
-```
-
-## Error Recovery
 
 ### Connection Loss Detection
 
-```mermaid
-sequenceDiagram
-    participant P as PRIMARY
-    participant S as SECONDARY
-
-    Note over P,S: Normal Operation
-    P->>S: HEARTBEAT
-    S->>P: ACK
-
-    Note over P: PRIMARY goes silent
-
-    S->>S: Wait 2s... no heartbeat
-    S->>S: Wait 4s... no heartbeat
-    S->>S: Wait 6s... TIMEOUT!
-
-    Note over S: EMERGENCY STOP motors
-    Note over S: State → CONNECTION_LOST
-```
-
-### Recovery Behavior
-
-1. Motors stopped immediately for safety
-2. LED shows red flashing
-3. Attempt reconnection (3 tries, 2s apart)
-4. If all fail: require manual restart
-
-## Message Catalog
-
-### Handshake Messages
-
-| Message           | Direction | Purpose                 |
-| ----------------- | --------- | ----------------------- |
-| `READY\n`         | S→P       | Signal connection ready |
-| `FIRST_SYNC:ts\n` | P→S       | Initial time sync       |
-| `ACK\n`           | S→P       | Acknowledge sync        |
-| `VCR_START\n`     | P→S       | Begin therapy           |
-
-### Therapy Messages
-
-| Message                | Direction | Purpose                  |
-| ---------------------- | --------- | ------------------------ |
-| `BUZZ:seq:ts:f\|a`     | P→S       | Command motor activation |
-| `SYNC:HEARTBEAT:ts\|N` | P→S       | Connection keepalive     |
-| `PING:seq:ts`          | P→S       | Latency measurement      |
-| `PONG:seq:ts`          | S→P       | Latency response         |
-
-### Parameter Messages
-
-| Message                  | Direction | Purpose                |
-| ------------------------ | --------- | ---------------------- |
-| `PARAM_UPDATE:K:V:...\n` | P→S       | Broadcast parameters   |
-| `ACK_PARAM_UPDATE\n`     | S→P       | Acknowledge update     |
-| `SEED:N\n`               | P→S       | Random seed for jitter |
-| `SEED_ACK\n`             | S→P       | Acknowledge seed       |
-
-### Battery Query
-
-| Message            | Direction | Purpose        |
-| ------------------ | --------- | -------------- |
-| `GET_BATTERY\n`    | P→S       | Query voltage  |
-| `BAT_RESPONSE:V\n` | S→P       | Report voltage |
-
-## Timing Analysis
-
-### Critical Path (Single Buzz)
-
-| Event                | Time    | Cumulative   |
-| -------------------- | ------- | ------------ |
-| Generate pattern     | 0-5ms   | 0-5ms        |
-| Send BUZZ            | 5-10ms  | 5-15ms       |
-| BLE transmission     | 7.5ms   | 12.5-22.5ms  |
-| Receive command      | 0-2ms   | 12.5-24.5ms  |
-| Execute on SECONDARY | 0-5ms   | 12.5-29.5ms  |
-| Execute on PRIMARY   | Delayed | ~12.5-29.5ms |
-
-**Result:** Both gloves buzz within 10-30ms of each other.
-
-### Macrocycle Timing
-
-```
-Macrocycle (~1.8s):
-├── Buzz 1: 167ms (100ms ON + 67ms OFF)
-├── Buzz 2: 167ms
-├── Buzz 3: 167ms
-├── Relax 1: 668ms
-└── Relax 2: 668ms
-```
-
-### Session Statistics
-
-| Metric                     | Value      |
-| -------------------------- | ---------- |
-| 2-hour session macrocycles | ~3,920     |
-| Total buzzes per glove     | ~11,760    |
-| BUZZ messages sent         | ~11,760    |
-| Average message rate       | 1.6/second |
-| Total bandwidth            | ~235KB     |
-
-## Latency Budget
-
-**Target:** <50ms bilateral synchronization
-
-| Component                | Latency         | Budget  |
-| ------------------------ | --------------- | ------- |
-| Pattern generation       | 0-5ms           | 10%     |
-| UART write               | 0-2ms           | 4%      |
-| BLE transmission         | 7.5ms (nominal) | 15%     |
-| BLE transmission (worst) | 35ms            | 70%     |
-| UART read                | 0-2ms           | 4%      |
-| Processing overhead      | 0-5ms           | 10%     |
-| **Total (nominal)**      | **~15-20ms**    | **40%** |
-| **Total (worst-case)**   | **~45ms**       | **90%** |
-
-**Conclusion:** Well within spec, even at worst-case BLE latency.
-
-## Multi-Connection Support
-
-PRIMARY supports simultaneous connections:
-
-- **phoneConnHandle\_**: Smartphone communication
-- **secondaryConnHandle\_**: SECONDARY glove communication
-
-### Message Routing
+SECONDARY monitors heartbeat reception:
 
 ```cpp
-void sendToPhone(const char* msg) {
-    bleuart_.write(phoneConnHandle_, msg, strlen(msg));
-}
-
-void sendToSecondary(const char* msg) {
-    bleuart_.write(secondaryConnHandle_, msg, strlen(msg));
+if (millis() - lastHeartbeatReceived > HEARTBEAT_TIMEOUT_MS) {
+    // 3 missed heartbeats = connection lost
+    stopAllMotors();
+    transitionTo(CONNECTION_LOST);
 }
 ```
 
-### Phone Message Interleaving
+## Session Control Commands
 
-Phone may receive internal PRIMARY↔SECONDARY messages. Filter by prefix:
+### START_SESSION
 
-- `SYNC:*`, `BUZZ:*`, `PARAM_UPDATE:*` → Ignore
-- Messages with `\x04` terminator → Process
+```
+START_SESSION:seq:timestamp\n
+```
+
+PRIMARY sends when user starts therapy. SECONDARY begins accepting BUZZ commands.
+
+### PAUSE_SESSION
+
+```
+PAUSE_SESSION:seq:timestamp\n
+```
+
+Temporarily halts therapy. Motors stop, timer freezes.
+
+### RESUME_SESSION
+
+```
+RESUME_SESSION:seq:timestamp\n
+```
+
+Resumes paused session from where it stopped.
+
+### STOP_SESSION
+
+```
+STOP_SESSION:seq:timestamp\n
+```
+
+Ends therapy session. Motors off, session state cleared.
+
+## Clock Synchronization
+
+The `SimpleSyncProtocol` class handles clock offset calculation:
+
+```cpp
+// Calculate offset between PRIMARY and SECONDARY clocks
+int64_t offset = secondaryTime - primaryTime;
+
+// Apply compensation to timestamp
+uint64_t compensated = timestamp - offset;
+```
+
+### Offset Usage
+
+- Positive offset: SECONDARY clock is ahead
+- Negative offset: SECONDARY clock is behind
+- Applied when scheduling motor activation
+
+## Timing Constants
+
+From `config.h`:
+
+| Constant | Value | Description |
+|----------|-------|-------------|
+| `HEARTBEAT_INTERVAL_MS` | 2000 | Heartbeat send interval |
+| `HEARTBEAT_TIMEOUT_MS` | 6000 | 3 missed = connection lost |
+| `SYNC_TIMEOUT_MS` | 2000 | Sync command timeout |
+
+## Implementation Details
+
+### Sequence Generator
+
+```cpp
+class SequenceGenerator {
+    uint32_t next();  // Returns monotonically increasing ID
+    void reset();     // Reset to 1
+};
+
+extern SequenceGenerator g_sequenceGenerator;
+```
+
+### SyncCommand Class
+
+Factory methods for creating commands:
+
+```cpp
+SyncCommand::createHeartbeat(sequenceId);
+SyncCommand::createBuzz(sequenceId, finger, amplitude, durationMs);
+SyncCommand::createPing(sequenceId);
+SyncCommand::createPong(sequenceId);
+SyncCommand::createStartSession(sequenceId);
+SyncCommand::createPauseSession(sequenceId);
+SyncCommand::createResumeSession(sequenceId);
+SyncCommand::createStopSession(sequenceId);
+```
+
+### Serialization
+
+```cpp
+SyncCommand cmd = SyncCommand::createBuzz(42, 0, 100, 100);
+char buffer[128];
+cmd.serialize(buffer, sizeof(buffer));
+// Result: "BUZZ:42:1234567890:0|100|dur|100"
+```
+
+### Deserialization
+
+```cpp
+SyncCommand received;
+if (received.deserialize("HEARTBEAT:1:1234567890")) {
+    SyncCommandType type = received.getType();
+    uint32_t seq = received.getSequenceId();
+    uint64_t ts = received.getTimestamp();
+}
+```
 
 ## Related Documentation
 

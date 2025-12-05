@@ -132,7 +132,7 @@ Recv: MODE:NORMAL
 
 ```
 Send: PROFILE_LOAD:2
-Recv: STATUS:LOADED
+Recv: STATUS:REBOOTING
       PROFILE:Noisy VCR
 
 Send: SESSION_START
@@ -141,11 +141,14 @@ Recv: SESSION_STATUS:RUNNING
 
 **Available Profiles**:
 
-| ID  | Profile     | Description                      |
-| --- | ----------- | -------------------------------- |
-| 1   | Regular VCR | No jitter, non-mirrored          |
-| 2   | Noisy VCR   | 23.5% jitter, mirrored (default) |
-| 3   | Hybrid VCR  | Mixed frequency                  |
+| ID  | Profile     | Description                                  |
+| --- | ----------- | -------------------------------------------- |
+| 1   | Regular VCR | Non-mirrored, no jitter                      |
+| 2   | Noisy VCR   | Mirrored with 23.5% jitter                   |
+| 3   | Hybrid VCR  | Non-mirrored with 23.5% jitter               |
+| 4   | Custom VCR  | Variable amplitude & frequency randomization |
+| 5   | Gentle      | Lower amplitude, sequential pattern (v2)     |
+| 6   | Quick Test  | 5-minute session for testing (v2)            |
 
 ## Common Build Commands
 

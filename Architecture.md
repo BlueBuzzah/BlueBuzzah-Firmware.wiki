@@ -388,9 +388,9 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 | Voltage  | Status   | Action          |
 | -------- | -------- | --------------- |
-| >3.6V    | Good     | Full operation  |
-| 3.4-3.6V | Low      | Warning state   |
-| <3.4V    | Critical | Therapy blocked |
+| >3.4V    | Good     | Full operation  |
+| <3.4V    | Low      | Warning state   |
+| <3.3V    | Critical | Therapy blocked |
 
 ### Timing Constants
 

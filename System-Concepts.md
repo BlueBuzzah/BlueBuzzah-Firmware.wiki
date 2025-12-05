@@ -150,12 +150,12 @@ SECONDARY:  [1, 3, 0, 2]  (Different random sequence)
 
 ### Timing Parameters
 
-| Parameter | Default | Range    | Description          |
-| --------- | ------- | -------- | -------------------- |
-| TIME_ON   | 100ms   | 50-500ms | Vibration duration   |
-| TIME_OFF  | 67ms    | 20-200ms | Inter-burst interval |
-| JITTER    | 23.5%   | 0-50%    | Timing variation     |
-| SESSION   | 120min  | 1-180min | Session duration     |
+| Parameter | Default | Range      | Description          |
+| --------- | ------- | ---------- | -------------------- |
+| TIME_ON   | 100ms   | 10-1000ms  | Vibration duration   |
+| TIME_OFF  | 67ms    | 10-1000ms  | Inter-burst interval |
+| JITTER    | 23.5%   | 0-100%     | Timing variation     |
+| SESSION   | 120min  | 1-240min   | Session duration     |
 
 ### Macrocycle Structure
 
@@ -175,11 +175,14 @@ Relax = 4 × (TIME_ON + TIME_OFF) = 668ms
 
 ### Built-in Profiles
 
-| ID  | Profile     | Jitter   | Mirror | Description               |
-| --- | ----------- | -------- | ------ | ------------------------- |
-| 1   | Regular vCR | 0%       | No     | Sequential timing         |
-| 2   | Noisy vCR   | 23.5%    | Yes    | Default research protocol |
-| 3   | Hybrid vCR  | Variable | Mixed  | Frequency randomization   |
+| ID  | Profile     | Jitter | Mirror | Description                              |
+| --- | ----------- | ------ | ------ | ---------------------------------------- |
+| 1   | Regular vCR | 0%     | No     | Non-mirrored, no jitter                  |
+| 2   | Noisy vCR   | 23.5%  | Yes    | Mirrored, default research protocol      |
+| 3   | Hybrid vCR  | 23.5%  | No     | Non-mirrored with jitter                 |
+| 4   | Custom vCR  | 23.5%  | No     | Variable amplitude & freq randomization  |
+| 5   | Gentle      | 15%    | Yes    | Lower amplitude, sequential (v2)         |
+| 6   | Quick Test  | 23.5%  | Yes    | 5-minute session for testing (v2)        |
 
 ### Custom Parameters
 
@@ -222,7 +225,7 @@ stateDiagram-v2
 
 ### Battery Protection
 
-- **Low Battery (3.3-3.6V)**: Warning, therapy continues
+- **Low Battery (<3.4V)**: Warning, therapy continues
 - **Critical Battery (<3.3V)**: Therapy blocked, shutdown
 
 ### Error Recovery

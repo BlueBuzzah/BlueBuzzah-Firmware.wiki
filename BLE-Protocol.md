@@ -103,8 +103,8 @@ BATP:3.72\nBATS:3.68\n\x04
 
 | Status   | Voltage  | LED                   |
 | -------- | -------- | --------------------- |
-| Good     | >3.6V    | Green                 |
-| Low      | 3.3-3.6V | Orange                |
+| Good     | >3.4V    | Green                 |
+| Low      | <3.4V    | Orange                |
 | Critical | <3.3V    | Red (therapy blocked) |
 
 ### PING
@@ -141,11 +141,14 @@ Load therapy profile by ID.
 
 **Profiles:**
 
-| ID  | Profile     | Description                               |
-| --- | ----------- | ----------------------------------------- |
-| 1   | Regular VCR | 100ms ON, 67ms OFF, no jitter             |
-| 2   | Noisy VCR   | 23.5% jitter, mirrored patterns (DEFAULT) |
-| 3   | Hybrid VCR  | Mixed frequency                           |
+| ID  | Profile     | Description                                      |
+| --- | ----------- | ------------------------------------------------ |
+| 1   | Regular VCR | Non-mirrored, no jitter                          |
+| 2   | Noisy VCR   | Mirrored with 23.5% jitter                       |
+| 3   | Hybrid VCR  | Non-mirrored with 23.5% jitter                   |
+| 4   | Custom VCR  | Variable amplitude & frequency randomization     |
+| 5   | Gentle      | Lower amplitude, sequential pattern (v2)         |
+| 6   | Quick Test  | 5-minute session for testing (v2)                |
 
 **Response (Success):**
 
@@ -383,15 +386,15 @@ STATUS:REBOOTING\n\x04
 | Shorthand | Description     | Range       | Unit    |
 | --------- | --------------- | ----------- | ------- |
 | TYPE      | Actuator type   | LRA, ERM    | -       |
-| FREQ      | Frequency       | 150-300     | Hz      |
-| ON        | Time ON         | 0.050-0.500 | seconds |
-| OFF       | Time OFF        | 0.020-0.200 | seconds |
-| SESSION   | Duration        | 1-180       | minutes |
+| FREQ      | Frequency       | 50-300      | Hz      |
+| ON        | Time ON         | 0.010-1.000 | seconds |
+| OFF       | Time OFF        | 0.010-1.000 | seconds |
+| SESSION   | Duration        | 1-240       | minutes |
 | AMPMIN    | Min amplitude   | 0-100       | %       |
 | AMPMAX    | Max amplitude   | 0-100       | %       |
 | PATTERN   | Pattern type    | RNDP, SEQ   | -       |
 | MIRROR    | Mirror patterns | 0, 1        | boolean |
-| JITTER    | Timing jitter   | 0-50        | %       |
+| JITTER    | Timing jitter   | 0-100       | %       |
 
 ## Command Timing
 

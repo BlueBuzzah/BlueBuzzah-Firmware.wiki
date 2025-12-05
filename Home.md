@@ -60,7 +60,7 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 | **BLE Service**         | Nordic UART Service (NUS)                              |
 | **Haptic Drivers**      | 4x DRV2605 per glove via TCA9548A I2C mux              |
 | **Motors**              | 4 LRA actuators per glove (index, middle, ring, pinky) |
-| **Sync Accuracy**       | Sub-5ms bilateral synchronization                      |
+| **Sync Accuracy**       | <20ms bilateral synchronization (7.5ms BLE interval)   |
 | **Connection Interval** | 7.5ms BLE                                              |
 | **Firmware Version**    | 2.0.0                                                  |
 
@@ -83,7 +83,7 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 
 - Command-driven architecture - PRIMARY sends explicit BUZZ commands
 - PING/PONG latency measurement with EMA smoothing
-- Hardware timer scheduling for sub-5ms bilateral accuracy
+- Hardware timer scheduling with microsecond precision
 
 ## Boot Sequence Summary
 
@@ -112,4 +112,4 @@ See [BLE Protocol](BLE-Protocol) for complete command reference.
 
 - **Source Code**: `BlueBuzzah-Firmware/` repository
 - **Hardware Docs**: `include/config.h` for pin definitions
-- **Profiles**: Built-in Regular vCR, Noisy vCR, Hybrid vCR
+- **Profiles**: 6 built-in profiles (Regular, Noisy, Hybrid, Custom vCR + Gentle, Quick Test)

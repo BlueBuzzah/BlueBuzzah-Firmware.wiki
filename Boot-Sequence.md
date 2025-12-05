@@ -196,17 +196,16 @@ Boot Failure:
 | Duration  | 30 seconds   |
 | Target    | "BlueBuzzah" |
 
-### Initial Time Synchronization
+### Connection Established
 
-After connection, time sync is established:
+After BLE connection:
 
-```
-PRIMARY -→ FIRST_SYNC:12345
-SECONDARY -→ ACK:12320
-PRIMARY -→ VCR_START
-```
+1. PRIMARY begins sending heartbeats (every 2 seconds)
+2. SECONDARY monitors heartbeats for connection health
+3. PING/PONG latency measurement starts when therapy begins
+4. EMA-smoothed latency used for bilateral synchronization
 
-This ensures sub-5ms bilateral synchronization before therapy begins.
+See [Synchronization Protocol](Synchronization-Protocol) for details.
 
 ## Timing Analysis
 
@@ -220,9 +219,8 @@ This ensures sub-5ms bilateral synchronization before therapy begins.
 | Device Discovery           | 1.5s     | 2.9s       |
 | Connection Establishment   | 0.5s     | 3.4s       |
 | Service Discovery          | 0.3s     | 3.7s       |
-| Initial Sync               | 0.5s     | 4.2s       |
-| LED Success Indicators     | 1.0s     | 5.2s       |
-| **Total**                  |          | **~5.2s**  |
+| LED Success Indicators     | 1.0s     | 4.7s       |
+| **Total**                  |          | **~4.7s**  |
 
 ### Worst-Case Boot (Failure)
 
