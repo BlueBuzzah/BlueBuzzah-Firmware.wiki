@@ -40,10 +40,10 @@ flowchart LR
     subgraph Phone["Smartphone App"]
         P1["Config &<br/>Monitoring"]
     end
-    subgraph Primary["PRIMARY Glove<br/>(Left Hand)"]
+    subgraph Primary["PRIMARY Glove"]
         P2["Orchestrates<br/>Therapy Timing"]
     end
-    subgraph Secondary["SECONDARY Glove<br/>(Right Hand)"]
+    subgraph Secondary["SECONDARY Glove"]
         P3["Follows PRIMARY<br/>Commands"]
     end
     Phone <--"BLE"--> Primary <--"BLE"--> Secondary

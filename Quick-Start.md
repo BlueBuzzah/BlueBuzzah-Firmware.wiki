@@ -39,7 +39,7 @@ pio run
 
 Each glove needs a role configuration file. Create `data/settings.json`:
 
-**PRIMARY Device** (Left Hand):
+**PRIMARY Device**:
 
 ```json
 {
@@ -47,7 +47,7 @@ Each glove needs a role configuration file. Create `data/settings.json`:
 }
 ```
 
-**SECONDARY Device** (Right Hand):
+**SECONDARY Device**:
 
 ```json
 {
