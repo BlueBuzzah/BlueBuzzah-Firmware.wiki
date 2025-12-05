@@ -60,7 +60,7 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 | **BLE Service**         | Nordic UART Service (NUS)                              |
 | **Haptic Drivers**      | 4x DRV2605 per glove via TCA9548A I2C mux              |
 | **Motors**              | 4 LRA actuators per glove (index, middle, ring, pinky) |
-| **Sync Accuracy**       | <20ms bilateral synchronization (7.5ms BLE interval)   |
+| **Sync Accuracy**       | Sub-5ms bilateral synchronization                      |
 | **Connection Interval** | 7.5ms BLE                                              |
 | **Firmware Version**    | 2.0.0                                                  |
 
@@ -83,7 +83,7 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 
 - Command-driven architecture - PRIMARY sends explicit BUZZ commands
 - PING/PONG latency measurement with EMA smoothing
-- Hardware timer scheduling with microsecond precision
+- Hardware timer scheduling for sub-5ms bilateral accuracy
 
 ## Boot Sequence Summary
 
