@@ -436,20 +436,6 @@ During therapy, internal messages may appear in BLE stream. Filter by prefix:
 
 **Filtering Rule:** If message lacks `\x04` terminator, ignore it.
 
-## Legacy Commands
-
-For backward compatibility with BLE terminal apps:
-
-| Old | New Equivalent    |
-| --- | ----------------- |
-| `g` | `BATTERY`         |
-| `v` | `PROFILE_GET`     |
-| `1` | `PROFILE_LOAD:1`  |
-| `2` | `PROFILE_LOAD:2`  |
-| `3` | `PROFILE_LOAD:3`  |
-| `c` | `CALIBRATE_START` |
-| `r` | `RESTART`         |
-
 ## Related Documentation
 
 - [Architecture](Architecture) - System design
