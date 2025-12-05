@@ -23,8 +23,6 @@ The boot sequence establishes PRIMARY-SECONDARY BLE connections within a **30-se
 | PRIMARY Failure   | ?       | ✗         | ?     | Boot fails (red LED)   |
 | SECONDARY Failure | ✗       | ?         | ✗     | Boot fails (red LED)   |
 
----
-
 ## PRIMARY Boot Sequence
 
 ### State Diagram
@@ -93,8 +91,6 @@ Time  | State                | LED                    | Connections
 15.5s | Ready                | Solid Green            | All
 ```
 
----
-
 ## SECONDARY Boot Sequence
 
 ### State Diagram
@@ -134,8 +130,6 @@ stateDiagram-v2
 
 - LED: Solid green
 - Await commands from PRIMARY
-
----
 
 ## LED Indicator Reference
 
@@ -183,8 +177,6 @@ Boot Failure:
                                               [Slow Red Flash....]
 ```
 
----
-
 ## Connection Requirements
 
 ### BLE Advertisement Parameters (PRIMARY)
@@ -216,8 +208,6 @@ PRIMARY -→ VCR_START
 
 This ensures sub-10ms bilateral synchronization before therapy begins.
 
----
-
 ## Timing Analysis
 
 ### Typical Boot (Success)
@@ -244,8 +234,6 @@ This ensures sub-10ms bilateral synchronization before therapy begins.
 | LED Failure Indication | 0.5s     | 30.5s      |
 | **Total**              |          | **~30.5s** |
 
----
-
 ## Troubleshooting
 
 ### Devices Stuck on Blue Flashing LED
@@ -264,8 +252,6 @@ This ensures sub-10ms bilateral synchronization before therapy begins.
 3. Check battery voltage (> 3.4V)
 4. Verify `settings.json` exists
 
----
-
 ### Red Flashing LED After 30 Seconds
 
 **Possible Causes:**
@@ -280,8 +266,6 @@ This ensures sub-10ms bilateral synchronization before therapy begins.
 2. Reflash firmware: `pio run -t upload`
 3. Check serial for initialization errors
 
----
-
 ### PRIMARY Green, SECONDARY Red
 
 **Possible Causes:**
@@ -294,8 +278,6 @@ This ensures sub-10ms bilateral synchronization before therapy begins.
 
 1. Power on both simultaneously
 2. Check SECONDARY serial for scan results
-
----
 
 ### Boot Succeeds But Therapy Fails
 
@@ -311,8 +293,6 @@ This ensures sub-10ms bilateral synchronization before therapy begins.
 2. Check I2C addresses (0x70 mux, 0x5A DRV2605)
 3. Check serial for SYNC errors
 
----
-
 ### Intermittent Boot Failures
 
 **Possible Causes:**
@@ -326,8 +306,6 @@ This ensures sub-10ms bilateral synchronization before therapy begins.
 1. Monitor battery voltage (should be > 3.5V)
 2. Enable debug logging
 3. Try increasing boot timeout (temporary)
-
----
 
 ## Best Practices
 
@@ -346,8 +324,6 @@ This ensures sub-10ms bilateral synchronization before therapy begins.
 3. Use **calibration mode** to verify hardware
 4. Check **settings files** before assuming hardware failure
 
----
-
 ## Error Recovery
 
 Boot failures require **manual power cycle**. There is no auto-retry after:
@@ -356,15 +332,9 @@ Boot failures require **manual power cycle**. There is no auto-retry after:
 - Handshake failure (READY/ACK not received)
 - Hardware initialization failure
 
----
-
-## Related Pages
+## Related Documentation
 
 - [System Concepts](System-Concepts) - PRIMARY-SECONDARY architecture
 - [Synchronization Protocol](Synchronization-Protocol) - Time sync details
 - [Architecture](Architecture) - Boot code location
 - [Quick Start](Quick-Start) - First-time setup
-
----
-
-_Source: `docs/BOOT_SEQUENCE.md`_

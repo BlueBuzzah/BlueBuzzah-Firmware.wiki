@@ -20,8 +20,6 @@ Understanding the core concepts behind BlueBuzzah bilateral haptic therapy.
 3. **Jitter Introduction**: Slight timing variations prevent neural adaptation
 4. **Bilateral Synchronization**: Both hands receive coordinated stimulation
 
----
-
 ## PRIMARY-SECONDARY Architecture
 
 BlueBuzzah uses two synchronized gloves with distinct roles:
@@ -71,8 +69,6 @@ if (deviceConfig.role == DeviceRole::PRIMARY) {
 }
 ```
 
----
-
 ## Bilateral Synchronization
 
 The key challenge: Both hands must feel simultaneous stimulation.
@@ -119,8 +115,6 @@ PRIMARY                          SECONDARY
    ▼                                 ▼
  Motors activate within 10ms of each other
 ```
-
----
 
 ## Therapy Patterns
 
@@ -181,8 +175,6 @@ Buzz = TIME_ON + TIME_OFF = 100ms + 67ms = 167ms
 Relax = 4 × (TIME_ON + TIME_OFF) = 668ms
 ```
 
----
-
 ## Therapy Profiles
 
 ### Built-in Profiles
@@ -202,8 +194,6 @@ PROFILE_CUSTOM:ON:0.150:OFF:0.080:JITTER:10
 ```
 
 See [BLE Protocol](BLE-Protocol) for complete parameter reference.
-
----
 
 ## Session Lifecycle
 
@@ -235,8 +225,6 @@ See [BLE Protocol](BLE-Protocol) for complete parameter reference.
 | PAUSED   | Session paused      | Off    | Frozen   |
 | STOPPING | Cleanup in progress | Off    | Stopping |
 
----
-
 ## Safety Features
 
 ### Connection Monitoring
@@ -256,15 +244,11 @@ See [BLE Protocol](BLE-Protocol) for complete parameter reference.
 - Graceful degradation when possible
 - Manual restart required for critical failures
 
----
-
-## Related Pages
+## Related Documentation
 
 - [Architecture](Architecture) - Technical implementation details
 - [Synchronization Protocol](Synchronization-Protocol) - Deep dive into PING/PONG and BUZZ
 - [Boot Sequence](Boot-Sequence) - Connection establishment process
 - [BLE Protocol](BLE-Protocol) - Complete command reference
-
----
 
 _Understanding these concepts will help you work effectively with the BlueBuzzah firmware._

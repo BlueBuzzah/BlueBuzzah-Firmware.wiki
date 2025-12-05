@@ -33,8 +33,6 @@ Technical documentation for the BlueBuzzah v2 bilateral haptic therapy gloves im
 - Testing - Hardware integration testing _(coming soon)_
 - Troubleshooting - Common issues and solutions _(coming soon)_
 
----
-
 ## System Overview
 
 ```
@@ -50,8 +48,6 @@ Technical documentation for the BlueBuzzah v2 bilateral haptic therapy gloves im
 
 Both gloves run **identical firmware**. Role is configured via `settings.json` stored in LittleFS flash.
 
----
-
 ## Key Specifications
 
 | Specification           | Value                                                  |
@@ -64,8 +60,6 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 | **Sync Accuracy**       | Sub-10ms bilateral synchronization                     |
 | **Connection Interval** | 7.5ms BLE                                              |
 | **Firmware Version**    | 2.0.0                                                  |
-
----
 
 ## Core Concepts
 
@@ -88,8 +82,6 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 - PING/PONG latency measurement with EMA smoothing
 - Hardware timer scheduling for sub-10ms bilateral accuracy
 
----
-
 ## Boot Sequence Summary
 
 | Phase               | Duration      | LED Indicator    |
@@ -100,8 +92,6 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 | Waiting for Phone   | Until timeout | Slow blue flash  |
 | Ready               | Indefinite    | Solid green      |
 | Boot Failed         | Indefinite    | Slow red flash   |
-
----
 
 ## BLE Command Categories
 
@@ -115,14 +105,8 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 
 See [BLE Protocol](BLE-Protocol) for complete command reference.
 
----
-
 ## Quick Links
 
 - **Source Code**: `BlueBuzzah-Firmware/` repository
 - **Hardware Docs**: `include/config.h` for pin definitions
 - **Profiles**: Built-in Regular vCR, Noisy vCR, Hybrid vCR
-
----
-
-_Last Updated: December 2025_

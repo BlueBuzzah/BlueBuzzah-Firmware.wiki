@@ -23,8 +23,6 @@ PRIMARY-SECONDARY bilateral synchronization protocol for sub-10ms coordinated th
 
 Human perception threshold is 20-40ms. vCR therapy requires <50ms. BlueBuzzah achieves 7.5-20ms.
 
----
-
 ## Connection Establishment
 
 ### Phase 1: BLE Connection
@@ -68,8 +66,6 @@ sequenceDiagram
     Note over P,S: Therapy Session Begins
 ```
 
----
-
 ## Time Synchronization
 
 ### Initial Sync (FIRST_SYNC)
@@ -97,8 +93,6 @@ Where `12345` is the PRIMARY's `millis()` timestamp.
 - Measured BLE transmission latency: 7.5-35ms
 - Average observed latency: 21ms
 - Applied as fixed offset for deterministic sync
-
----
 
 ## Command-Driven Execution
 
@@ -148,8 +142,6 @@ If no BUZZ received within 10 seconds:
 3. Set LED to red
 4. Halt (requires restart)
 
----
-
 ## PING/PONG Latency Measurement
 
 Runtime latency measurement for dynamic compensation.
@@ -190,8 +182,6 @@ if (oneWayLatency > 2 * smoothedLatency) {
 - PRIMARY schedules local motor activation delayed by `smoothedLatency`
 - Hardware TIMER2 provides microsecond precision
 
----
-
 ## Parameter Synchronization
 
 ### PARAM_UPDATE Protocol
@@ -224,9 +214,8 @@ PARAM_UPDATE:TIME_ON:150:TIME_OFF:80:JITTER:10\n
 ACK_PARAM_UPDATE\n
 ```
 
-**Note:** Fire-and-forget design. No verification that both gloves have identical profiles. Identical validation logic on both sides ensures consistency.
-
----
+> [!NOTE]
+> Fire-and-forget design. No verification that both gloves have identical profiles. Identical validation logic on both sides ensures consistency.
 
 ## Heartbeat Protocol
 
@@ -254,8 +243,6 @@ if (millis() - lastHeartbeatReceived > 6000) {
     hardware.stopAllMotors();
 }
 ```
-
----
 
 ## Error Recovery
 
@@ -286,8 +273,6 @@ sequenceDiagram
 2. LED shows red flashing
 3. Attempt reconnection (3 tries, 2s apart)
 4. If all fail: require manual restart
-
----
 
 ## Message Catalog
 
@@ -325,8 +310,6 @@ sequenceDiagram
 | `GET_BATTERY\n`    | P→S       | Query voltage  |
 | `BAT_RESPONSE:V\n` | S→P       | Report voltage |
 
----
-
 ## Timing Analysis
 
 ### Critical Path (Single Buzz)
@@ -363,8 +346,6 @@ Macrocycle (~1.8s):
 | Average message rate       | 1.6/second |
 | Total bandwidth            | ~235KB     |
 
----
-
 ## Latency Budget
 
 **Target:** <50ms bilateral synchronization
@@ -381,8 +362,6 @@ Macrocycle (~1.8s):
 | **Total (worst-case)**   | **~45ms**       | **90%** |
 
 **Conclusion:** Well within spec, even at worst-case BLE latency.
-
----
 
 ## Multi-Connection Support
 
@@ -410,15 +389,9 @@ Phone may receive internal PRIMARY↔SECONDARY messages. Filter by prefix:
 - `SYNC:*`, `BUZZ:*`, `PARAM_UPDATE:*` → Ignore
 - Messages with `\x04` terminator → Process
 
----
-
-## Related Pages
+## Related Documentation
 
 - [System Concepts](System-Concepts) - Overview of bilateral sync
 - [Architecture](Architecture) - SyncProtocol module design
 - [BLE Protocol](BLE-Protocol) - Phone command interface
 - [Boot Sequence](Boot-Sequence) - Connection establishment
-
----
-
-_Source: `docs/SYNCHRONIZATION_PROTOCOL.md`_

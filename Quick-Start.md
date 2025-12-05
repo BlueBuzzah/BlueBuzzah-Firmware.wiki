@@ -19,16 +19,12 @@ Get the BlueBuzzah firmware running on your hardware in minutes.
 - Git
 - Serial terminal (built into PlatformIO)
 
----
-
 ## 1. Clone the Repository
 
 ```bash
 git clone https://github.com/your-org/BlueBuzzah-Firmware.git
 cd BlueBuzzah-Firmware
 ```
-
----
 
 ## 2. Build the Firmware
 
@@ -38,8 +34,6 @@ pio run
 
 # Expected output: SUCCESS
 ```
-
----
 
 ## 3. Configure Device Roles
 
@@ -67,8 +61,6 @@ Upload the filesystem:
 pio run -t uploadfs
 ```
 
----
-
 ## 4. Upload Firmware
 
 Connect each device via USB and upload:
@@ -83,8 +75,6 @@ pio device monitor
 
 Repeat for both devices with their respective `settings.json` files.
 
----
-
 ## 5. Verify Boot Sequence
 
 Power on both devices simultaneously. Watch for LED indicators:
@@ -95,9 +85,8 @@ Power on both devices simultaneously. Watch for LED indicators:
 | 2    | 5x green flash   | Devices connected |
 | 3    | Solid green      | Ready for therapy |
 
-**Timeout**: If LED shows slow red flash after 30 seconds, devices failed to connect. See [Boot Sequence](Boot-Sequence) for troubleshooting.
-
----
+> [!WARNING]
+> **Timeout**: If LED shows slow red flash after 30 seconds, devices failed to connect. See [Boot Sequence](Boot-Sequence) for troubleshooting.
 
 ## 6. Test BLE Connection
 
@@ -112,8 +101,6 @@ Recv: ROLE:PRIMARY
       BATS:3.68
       STATUS:IDLE
 ```
-
----
 
 ## 7. Test Motors (Calibration Mode)
 
@@ -141,8 +128,6 @@ Send: CALIBRATE_STOP
 Recv: MODE:NORMAL
 ```
 
----
-
 ## 8. Start a Therapy Session
 
 ```
@@ -155,13 +140,12 @@ Recv: SESSION_STATUS:RUNNING
 ```
 
 **Available Profiles**:
-| ID | Profile | Description |
-|----|---------|-------------|
-| 1 | Regular VCR | No jitter, non-mirrored |
-| 2 | Noisy VCR | 23.5% jitter, mirrored (default) |
-| 3 | Hybrid VCR | Mixed frequency |
 
----
+| ID  | Profile     | Description                      |
+| --- | ----------- | -------------------------------- |
+| 1   | Regular VCR | No jitter, non-mirrored          |
+| 2   | Noisy VCR   | 23.5% jitter, mirrored (default) |
+| 3   | Hybrid VCR  | Mixed frequency                  |
 
 ## Common Build Commands
 
@@ -185,16 +169,12 @@ pio run -t clean
 pio test -e native
 ```
 
----
-
 ## Next Steps
 
 - [System Concepts](System-Concepts) - Understand vCR therapy and bilateral sync
 - [Architecture](Architecture) - Deep dive into firmware design
 - [BLE Protocol](BLE-Protocol) - Complete command reference
 - [Boot Sequence](Boot-Sequence) - LED indicators and troubleshooting
-
----
 
 ## Troubleshooting
 
@@ -222,6 +202,4 @@ pio test -e native
 - Check I2C wiring to TCA9548A and DRV2605 boards
 - Verify motors are connected to correct DRV2605 outputs
 
----
-
-_See [Boot Sequence](Boot-Sequence) for detailed troubleshooting guide._
+See [Boot Sequence](Boot-Sequence) for detailed troubleshooting guide.

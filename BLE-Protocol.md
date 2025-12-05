@@ -20,9 +20,8 @@ Complete BLE command reference for BlueBuzzah v2.0.0.
 [Smartphone] ──BLE UART──► [PRIMARY] ──BLE UART──► [SECONDARY]
 ```
 
-**Important**: Connect **only to PRIMARY** (device named "BlueBuzzah"). PRIMARY automatically communicates with SECONDARY.
-
----
+> [!NOTE]
+> Connect **only to PRIMARY** (device named "BlueBuzzah"). PRIMARY automatically communicates with SECONDARY.
 
 ## Message Format
 
@@ -54,8 +53,6 @@ Send: BATTERY\x04
 Recv: BATP:3.72\nBATS:3.68\n\x04
 ```
 
----
-
 ## Command Summary
 
 | Category             | Commands                                                                   | Count  |
@@ -67,8 +64,6 @@ Recv: BATP:3.72\nBATS:3.68\n\x04
 | Calibration          | CALIBRATE_START, CALIBRATE_BUZZ, CALIBRATE_STOP                            | 3      |
 | System               | HELP, RESTART                                                              | 2      |
 | **Total**            |                                                                            | **18** |
-
----
 
 ## Device Information Commands
 
@@ -99,8 +94,6 @@ STATUS:IDLE
 | BATS   | SECONDARY battery voltage (or "N/A") |
 | STATUS | IDLE, RUNNING, or PAUSED             |
 
----
-
 ### BATTERY
 
 Get battery voltage for both gloves.
@@ -123,8 +116,6 @@ BATS:3.68
 | Low      | 3.3-3.6V | Orange                |
 | Critical | <3.3V    | Red (therapy blocked) |
 
----
-
 ### PING
 
 Connection test for latency measurement.
@@ -137,8 +128,6 @@ Connection test for latency measurement.
 PONG
 \x04
 ```
-
----
 
 ## Therapy Profile Commands
 
@@ -156,8 +145,6 @@ PROFILE:2:Noisy VCR
 PROFILE:3:Hybrid VCR
 \x04
 ```
-
----
 
 ### PROFILE_LOAD
 
@@ -188,9 +175,8 @@ ERROR:Invalid profile ID
 \x04
 ```
 
-**Restriction:** Cannot load during active session. Send `SESSION_STOP` first.
-
----
+> [!WARNING]
+> Cannot load profiles during active session. Send `SESSION_STOP` first.
 
 ### PROFILE_GET
 
@@ -214,8 +200,6 @@ JITTER:23.5
 \x04
 ```
 
----
-
 ### PROFILE_CUSTOM
 
 Set custom therapy parameters.
@@ -234,8 +218,6 @@ JITTER:10
 ```
 
 Only include parameters you want to change. Omitted parameters use current values.
-
----
 
 ## Session Control Commands
 
@@ -258,8 +240,6 @@ SESSION_STATUS:RUNNING
 - Both batteries >3.3V
 - No session already running
 
----
-
 ### SESSION_PAUSE
 
 Pause active session.
@@ -275,8 +255,6 @@ SESSION_STATUS:PAUSED
 
 **Effect:** Motors stop immediately, timer frozen, LED flashes yellow.
 
----
-
 ### SESSION_RESUME
 
 Resume paused session.
@@ -289,8 +267,6 @@ Resume paused session.
 SESSION_STATUS:RUNNING
 \x04
 ```
-
----
 
 ### SESSION_STOP
 
@@ -306,8 +282,6 @@ SESSION_STATUS:IDLE
 ```
 
 **Effect:** Therapy stops, motors off, session cleared, allows profile changes.
-
----
 
 ### SESSION_STATUS
 
@@ -332,9 +306,8 @@ PROGRESS:4
 | TOTAL          | Total session duration in seconds     |
 | PROGRESS       | Percentage (0-100)                    |
 
-**Polling:** Every 1-5 seconds for UI progress updates.
-
----
+> [!TIP]
+> Poll every 1-5 seconds for UI progress updates.
 
 ## Parameter Commands
 
@@ -354,8 +327,6 @@ VALUE:0.150
 
 Use `PROFILE_CUSTOM` for multiple parameters, `PARAM_SET` for single changes.
 
----
-
 ## Calibration Commands
 
 ### CALIBRATE_START
@@ -370,8 +341,6 @@ Enter calibration mode.
 MODE:CALIBRATION
 \x04
 ```
-
----
 
 ### CALIBRATE_BUZZ
 
@@ -411,8 +380,6 @@ DURATION:500
 
 PRIMARY automatically relays commands for fingers 4-7 to SECONDARY.
 
----
-
 ### CALIBRATE_STOP
 
 Exit calibration mode.
@@ -425,8 +392,6 @@ Exit calibration mode.
 MODE:NORMAL
 \x04
 ```
-
----
 
 ## System Commands
 
@@ -446,8 +411,6 @@ COMMAND:HELP
 \x04
 ```
 
----
-
 ### RESTART
 
 Reboot glove to menu mode.
@@ -461,9 +424,8 @@ STATUS:REBOOTING
 \x04
 ```
 
-**Note:** BLE connection will drop after this command.
-
----
+> [!NOTE]
+> BLE connection will drop after this command.
 
 ## Parameter Reference
 
@@ -482,8 +444,6 @@ STATUS:REBOOTING
 | MIRROR    | Mirror patterns | 0, 1        | boolean |
 | JITTER    | Timing jitter   | 0-50        | %       |
 
----
-
 ## Command Timing
 
 | Command        | Response Time | Notes                      |
@@ -496,9 +456,8 @@ STATUS:REBOOTING
 | SESSION_START  | 100-500ms     | Battery checks + handshake |
 | CALIBRATE_BUZZ | 50-2050ms     | Depends on duration        |
 
-**Recommended:** Wait 100ms between commands. Maximum rate: 10 commands/second.
-
----
+> [!TIP]
+> Wait 100ms between commands. Maximum rate: 10 commands/second.
 
 ## Error Codes
 
@@ -514,8 +473,6 @@ STATUS:REBOOTING
 | Value out of range           | Invalid value                 | See parameter ranges |
 | Not in calibration mode      | Calibration not active        | Send CALIBRATE_START |
 
----
-
 ## Internal Messages
 
 During therapy, internal messages may appear in BLE stream. Filter by prefix:
@@ -529,8 +486,6 @@ During therapy, internal messages may appear in BLE stream. Filter by prefix:
 | `GET_BATTERY`   | Battery query       | Ignore |
 
 **Filtering Rule:** If message lacks `\x04` terminator, ignore it.
-
----
 
 ## Legacy Commands
 
@@ -546,15 +501,9 @@ For backward compatibility with BLE terminal apps:
 | `c` | `CALIBRATE_START` |
 | `r` | `RESTART`         |
 
----
-
-## Related Pages
+## Related Documentation
 
 - [Architecture](Architecture) - System design
 - [Synchronization Protocol](Synchronization-Protocol) - BUZZ and SYNC commands
 - [System Concepts](System-Concepts) - vCR therapy overview
 - [Quick Start](Quick-Start) - First-time setup
-
----
-
-_Source: `docs/BLE_PROTOCOL.md`_

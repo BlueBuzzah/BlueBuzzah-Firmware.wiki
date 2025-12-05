@@ -36,8 +36,6 @@ BlueBuzzah v2 firmware architecture using Clean Architecture principles on Adafr
 └─────────────────────────────────────────────────────────────┘
 ```
 
----
-
 ## Module Organization
 
 ### File Structure
@@ -77,8 +75,6 @@ BlueBuzzah-Firmware/
 | `state_machine`   | Therapy state transitions     | Domain         |
 | `ble_manager`     | BLE radio, connections        | Infrastructure |
 | `hardware`        | Motor control, battery, I2C   | Infrastructure |
-
----
 
 ## Role-Based Architecture
 
@@ -128,8 +124,6 @@ if (deviceConfig.role == DeviceRole::PRIMARY) {
 | Safety halt                 | If PRIMARY disconnects |
 
 See [System Concepts](System-Concepts) for more on PRIMARY-SECONDARY architecture.
-
----
 
 ## State Machine
 
@@ -183,8 +177,6 @@ stateDiagram-v2
 | CONNECTION_LOST    | 9     | BLE lost                     |
 | PHONE_DISCONNECTED | 10    | Phone BLE lost (PRIMARY)     |
 
----
-
 ## Design Patterns
 
 ### Strategy Pattern (Pattern Generators)
@@ -222,8 +214,6 @@ TherapyEngine engine(hardware, stateMachine);  // Dependencies injected
 TherapyConfig profile = ProfileFactory::createProfile("noisy_vcr");
 ```
 
----
-
 ## Hardware Abstraction
 
 ### Haptic Controller Architecture
@@ -249,8 +239,6 @@ void configureDRV2605(Adafruit_DRV2605& driver) {
     driver.setMode(DRV2605_MODE_REALTIME);        // RTP mode
 }
 ```
-
----
 
 ## Data Flow
 
@@ -303,8 +291,6 @@ sequenceDiagram
 
 See [Synchronization Protocol](Synchronization-Protocol) for detailed sync mechanics.
 
----
-
 ## Memory Management
 
 ### nRF52840 Memory Budget
@@ -337,8 +323,6 @@ char msg[64];
 snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 ```
 
----
-
 ## Error Handling
 
 ### Hierarchical Error Responses
@@ -368,8 +352,6 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 | BLE scan      | 30s     | Red LED, halt     |
 | Heartbeat     | 6s      | Reconnect attempt |
 | SYNC command  | 10s     | Log warning       |
-
----
 
 ## Hardware Reference
 
@@ -408,8 +390,6 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 | Default TIME_ON    | 100ms | Burst duration       |
 | Default TIME_OFF   | 67ms  | Inter-burst interval |
 
----
-
 ## Build Commands
 
 ```bash
@@ -432,15 +412,9 @@ pio test -e native
 pio run -t clean
 ```
 
----
-
-## Related Pages
+## Related Documentation
 
 - [System Concepts](System-Concepts) - High-level overview
 - [BLE Protocol](BLE-Protocol) - Command reference
 - [Synchronization Protocol](Synchronization-Protocol) - Bilateral sync
 - [Boot Sequence](Boot-Sequence) - Connection establishment
-
----
-
-_Source: `docs/ARCHITECTURE.md`_
