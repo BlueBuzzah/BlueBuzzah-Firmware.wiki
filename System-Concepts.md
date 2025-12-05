@@ -76,7 +76,7 @@ The key challenge: Both hands must feel simultaneous stimulation.
 | -------------------------- | ------------ |
 | Human perception threshold | 20-40ms      |
 | vCR therapy requirement    | <50ms        |
-| BlueBuzzah actual          | **7.5-20ms** |
+| BlueBuzzah actual          | **<5ms**     |
 
 ### How Sync Works
 
