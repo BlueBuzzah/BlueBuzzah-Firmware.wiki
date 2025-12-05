@@ -35,15 +35,18 @@ Technical documentation for the BlueBuzzah v2 bilateral haptic therapy gloves im
 
 ## System Overview
 
-```
-┌────────────┐         ┌─────────────────┐         ┌─────────────────┐
-│ Smartphone │◄──BLE──►│ PRIMARY Glove   │◄──BLE──►│ SECONDARY Glove │
-│    App     │         │ (Left Hand)     │         │ (Right Hand)    │
-└────────────┘         └─────────────────┘         └─────────────────┘
-      │                        │                          │
-      │                        │                          │
-   Config &              Orchestrates              Follows PRIMARY
-   Monitoring            Therapy Timing            Commands
+```mermaid
+flowchart LR
+    subgraph Phone["Smartphone App"]
+        P1["Config &<br/>Monitoring"]
+    end
+    subgraph Primary["PRIMARY Glove<br/>(Left Hand)"]
+        P2["Orchestrates<br/>Therapy Timing"]
+    end
+    subgraph Secondary["SECONDARY Glove<br/>(Right Hand)"]
+        P3["Follows PRIMARY<br/>Commands"]
+    end
+    Phone <--"BLE"--> Primary <--"BLE"--> Secondary
 ```
 
 Both gloves run **identical firmware**. Role is configured via `settings.json` stored in LittleFS flash.

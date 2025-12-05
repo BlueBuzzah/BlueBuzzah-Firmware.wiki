@@ -119,18 +119,16 @@ BUZZ:42:5000000:0|100
 
 ### Execution Flow
 
-```
-PRIMARY                          SECONDARY
-   │                                 │
-   ├──────── BUZZ:0|100 ────────────►│
-   │                                 │
-   │  (schedules local execution     │◄── Receives, executes
-   │   delayed by measured latency)  │    immediately
-   │                                 │
-   ├── Execute local buzz            │
-   │                                 │
-   ▼                                 ▼
- Both motors activate within ~10ms
+```mermaid
+sequenceDiagram
+    participant P as PRIMARY
+    participant S as SECONDARY
+
+    P->>S: BUZZ:0|100
+    Note over P: Schedules local execution<br/>delayed by measured latency
+    Note over S: Receives, executes immediately
+    P->>P: Execute local buzz
+    Note over P,S: Both motors activate within ~10ms
 ```
 
 ### SECONDARY Safety Timeout

@@ -17,23 +17,36 @@ BlueBuzzah v2 firmware architecture using Clean Architecture principles on Adafr
 
 ### High-Level Structure
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    Presentation Layer                        │
-│   BLE Command Handler  •  Response Formatter  •  LED UI      │
-├─────────────────────────────────────────────────────────────┤
-│                    Application Layer                         │
-│   Session Manager  •  Profile Manager  •  Command Processor  │
-├─────────────────────────────────────────────────────────────┤
-│                      Domain Layer                            │
-│   Therapy Engine  •  Pattern Generator  •  Sync Protocol     │
-├─────────────────────────────────────────────────────────────┤
-│                   Infrastructure Layer                       │
-│   BLE Service  •  Haptic Driver  •  Storage  •  Battery Mon  │
-├─────────────────────────────────────────────────────────────┤
-│                      Hardware Layer                          │
-│   nRF52840  •  DRV2605  •  TCA9548A  •  LRA Motors          │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph Presentation["Presentation Layer"]
+        PR1["BLE Command Handler"]
+        PR2["Response Formatter"]
+        PR3["LED UI"]
+    end
+    subgraph Application["Application Layer"]
+        AP1["Session Manager"]
+        AP2["Profile Manager"]
+        AP3["Command Processor"]
+    end
+    subgraph Domain["Domain Layer"]
+        DO1["Therapy Engine"]
+        DO2["Pattern Generator"]
+        DO3["Sync Protocol"]
+    end
+    subgraph Infrastructure["Infrastructure Layer"]
+        IN1["BLE Service"]
+        IN2["Haptic Driver"]
+        IN3["Storage"]
+        IN4["Battery Monitor"]
+    end
+    subgraph Hardware["Hardware Layer"]
+        HW1["nRF52840"]
+        HW2["DRV2605"]
+        HW3["TCA9548A"]
+        HW4["LRA Motors"]
+    end
+    Presentation --> Application --> Domain --> Infrastructure --> Hardware
 ```
 
 ## Module Organization

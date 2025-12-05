@@ -16,8 +16,9 @@ Complete BLE command reference for BlueBuzzah v2.0.0.
 
 ### Connection Model
 
-```
-[Smartphone] ──BLE UART──► [PRIMARY] ──BLE UART──► [SECONDARY]
+```mermaid
+flowchart LR
+    Smartphone --"BLE UART"--> PRIMARY --"BLE UART"--> SECONDARY
 ```
 
 > [!NOTE]

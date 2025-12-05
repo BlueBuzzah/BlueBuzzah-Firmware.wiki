@@ -24,25 +24,22 @@ Understanding the core concepts behind BlueBuzzah bilateral haptic therapy.
 
 BlueBuzzah uses two synchronized gloves with distinct roles:
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                        PRIMARY                               │
-│  • Controls therapy timing                                   │
-│  • Generates patterns and seeds                              │
-│  • Sends BUZZ commands to SECONDARY                          │
-│  • Connects to smartphone app                                │
-│  • Measures latency via PING/PONG                            │
-└─────────────────────────────────────────────────────────────┘
-                            │
-                         BLE Link
-                            │
-┌─────────────────────────────────────────────────────────────┐
-│                       SECONDARY                              │
-│  • Follows PRIMARY commands                                  │
-│  • Executes synchronized buzzes                              │
-│  • Reports battery status to PRIMARY                         │
-│  • Halts if PRIMARY disconnects (safety)                     │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph PRIMARY["PRIMARY"]
+        P1["Controls therapy timing"]
+        P2["Generates patterns and seeds"]
+        P3["Sends BUZZ commands to SECONDARY"]
+        P4["Connects to smartphone app"]
+        P5["Measures latency via PING/PONG"]
+    end
+    subgraph SECONDARY["SECONDARY"]
+        S1["Follows PRIMARY commands"]
+        S2["Executes synchronized buzzes"]
+        S3["Reports battery status to PRIMARY"]
+        S4["Halts if PRIMARY disconnects (safety)"]
+    end
+    PRIMARY <--"BLE Link"--> SECONDARY
 ```
 
 ### Why Two Roles?
@@ -103,17 +100,16 @@ The key challenge: Both hands must feel simultaneous stimulation.
 
 ### BUZZ Command Flow
 
-```
-PRIMARY                          SECONDARY
-   │                                 │
-   ├──────── BUZZ:0|100 ────────────►│
-   │                                 │
-   │  (waits measured latency)       │◄── Receives, executes
-   │                                 │    immediately
-   ├── Execute local buzz            │
-   │                                 │
-   ▼                                 ▼
- Motors activate within 10ms of each other
+```mermaid
+sequenceDiagram
+    participant P as PRIMARY
+    participant S as SECONDARY
+
+    P->>S: BUZZ:0|100
+    Note over P: Waits measured latency
+    Note over S: Receives, executes immediately
+    P->>P: Execute local buzz
+    Note over P,S: Motors activate within 10ms of each other
 ```
 
 ## Therapy Patterns
@@ -197,23 +193,14 @@ See [BLE Protocol](BLE-Protocol) for complete parameter reference.
 
 ## Session Lifecycle
 
-```
-┌─────────┐     START      ┌─────────┐
-│  IDLE   │───────────────►│ RUNNING │
-└─────────┘                └────┬────┘
-     ▲                          │
-     │                     PAUSE│
-     │ STOP                     ▼
-     │                    ┌─────────┐
-     └────────────────────│ PAUSED  │
-                          └─────────┘
-                               │
-                          RESUME
-                               │
-                               ▼
-                          ┌─────────┐
-                          │ RUNNING │
-                          └─────────┘
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> RUNNING: START
+    RUNNING --> PAUSED: PAUSE
+    PAUSED --> RUNNING: RESUME
+    PAUSED --> IDLE: STOP
+    RUNNING --> IDLE: STOP
 ```
 
 ### Session States
