@@ -25,6 +25,21 @@ Understanding the core concepts behind BlueBuzzah bilateral haptic therapy.
 BlueBuzzah uses two synchronized gloves with distinct roles:
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'primaryColor': '#0d3a4d',
+  'primaryTextColor': '#fafafa',
+  'primaryBorderColor': '#35B6F2',
+  'lineColor': '#35B6F2',
+  'secondaryColor': '#05212D',
+  'tertiaryColor': '#0a0a0a',
+  'background': '#0a0a0a',
+  'mainBkg': '#0d3a4d',
+  'nodeBorder': '#35B6F2',
+  'clusterBkg': '#05212D',
+  'clusterBorder': '#35B6F2',
+  'titleColor': '#fafafa',
+  'edgeLabelBackground': '#0a0a0a'
+}}}%%
 flowchart TB
     subgraph PRIMARY["PRIMARY"]
         P1["Controls therapy timing"]
@@ -107,6 +122,31 @@ See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algori
 ### BUZZ Command Flow
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'primaryColor': '#0d3a4d',
+  'primaryTextColor': '#fafafa',
+  'primaryBorderColor': '#35B6F2',
+  'lineColor': '#35B6F2',
+  'secondaryColor': '#05212D',
+  'tertiaryColor': '#0a0a0a',
+  'background': '#0a0a0a',
+  'actorBkg': '#0d3a4d',
+  'actorBorder': '#35B6F2',
+  'actorTextColor': '#fafafa',
+  'actorLineColor': '#35B6F2',
+  'signalColor': '#35B6F2',
+  'signalTextColor': '#fafafa',
+  'labelBoxBkgColor': '#05212D',
+  'labelBoxBorderColor': '#35B6F2',
+  'labelTextColor': '#fafafa',
+  'loopTextColor': '#fafafa',
+  'noteBkgColor': '#05212D',
+  'noteBorderColor': '#35B6F2',
+  'noteTextColor': '#fafafa',
+  'activationBkgColor': '#0d3a4d',
+  'activationBorderColor': '#35B6F2',
+  'sequenceNumberColor': '#fafafa'
+}}}%%
 sequenceDiagram
     participant P as PRIMARY
     participant S as SECONDARY
@@ -165,17 +205,36 @@ SECONDARY:  [1, 3, 0, 2]  (Different random sequence)
 
 ### Macrocycle Structure
 
-```
-┌───────────────────── Macrocycle (~1.8s) ─────────────────────┐
-│                                                               │
-│  [Buzz 1]  [Buzz 2]  [Buzz 3]  [  Relax  ]  [  Relax  ]     │
-│   167ms     167ms     167ms      668ms        668ms          │
-│                                                               │
-└───────────────────────────────────────────────────────────────┘
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'primaryColor': '#0d3a4d',
+  'primaryTextColor': '#fafafa',
+  'primaryBorderColor': '#35B6F2',
+  'lineColor': '#35B6F2',
+  'secondaryColor': '#05212D',
+  'tertiaryColor': '#0a0a0a',
+  'background': '#0a0a0a',
+  'cScale0': '#35B6F2',
+  'cScale1': '#05212D',
+  'cScaleLabel0': '#fafafa',
+  'cScaleLabel1': '#fafafa'
+}}}%%
+gantt
+    title Macrocycle Structure (~1.8s total)
+    dateFormat X
+    axisFormat %Lms
 
-Buzz = TIME_ON + TIME_OFF = 100ms + 67ms = 167ms
-Relax = 4 × (TIME_ON + TIME_OFF) = 668ms
+    section Pattern
+    Buzz 1 (167ms)    :active, b1, 0, 167
+    Buzz 2 (167ms)    :active, b2, 167, 334
+    Buzz 3 (167ms)    :active, b3, 334, 501
+    Relax (668ms)     :done, r1, 501, 1169
+    Relax (668ms)     :done, r2, 1169, 1837
 ```
+
+**Timing calculation:**
+- `Buzz = TIME_ON + TIME_OFF = 100ms + 67ms = 167ms`
+- `Relax = 4 × (TIME_ON + TIME_OFF) = 668ms`
 
 ## Therapy Profiles
 
@@ -212,6 +271,23 @@ See [BLE Protocol](BLE-Protocol) for complete parameter reference.
 ## Session Lifecycle
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'primaryColor': '#0d3a4d',
+  'primaryTextColor': '#fafafa',
+  'primaryBorderColor': '#35B6F2',
+  'lineColor': '#35B6F2',
+  'secondaryColor': '#05212D',
+  'tertiaryColor': '#0a0a0a',
+  'background': '#0a0a0a',
+  'labelTextColor': '#fafafa',
+  'stateBkg': '#0d3a4d',
+  'stateBorder': '#35B6F2',
+  'transitionColor': '#35B6F2',
+  'transitionLabelColor': '#a3a3a3',
+  'noteBkgColor': '#05212D',
+  'noteBorderColor': '#35B6F2',
+  'noteTextColor': '#fafafa'
+}}}%%
 stateDiagram-v2
     [*] --> IDLE
     IDLE --> RUNNING: START

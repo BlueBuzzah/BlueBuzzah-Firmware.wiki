@@ -28,6 +28,23 @@ The boot sequence establishes PRIMARY-SECONDARY BLE connections within a **30-se
 ### State Diagram
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'primaryColor': '#0d3a4d',
+  'primaryTextColor': '#fafafa',
+  'primaryBorderColor': '#35B6F2',
+  'lineColor': '#35B6F2',
+  'secondaryColor': '#05212D',
+  'tertiaryColor': '#0a0a0a',
+  'background': '#0a0a0a',
+  'labelTextColor': '#fafafa',
+  'stateBkg': '#0d3a4d',
+  'stateBorder': '#35B6F2',
+  'transitionColor': '#35B6F2',
+  'transitionLabelColor': '#a3a3a3',
+  'noteBkgColor': '#05212D',
+  'noteBorderColor': '#35B6F2',
+  'noteTextColor': '#fafafa'
+}}}%%
 stateDiagram-v2
     [*] --> Initializing: Power On
 
@@ -96,6 +113,23 @@ Time  | State                | LED                    | Connections
 ### State Diagram
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'primaryColor': '#0d3a4d',
+  'primaryTextColor': '#fafafa',
+  'primaryBorderColor': '#35B6F2',
+  'lineColor': '#35B6F2',
+  'secondaryColor': '#05212D',
+  'tertiaryColor': '#0a0a0a',
+  'background': '#0a0a0a',
+  'labelTextColor': '#fafafa',
+  'stateBkg': '#0d3a4d',
+  'stateBorder': '#35B6F2',
+  'transitionColor': '#35B6F2',
+  'transitionLabelColor': '#a3a3a3',
+  'noteBkgColor': '#05212D',
+  'noteBorderColor': '#35B6F2',
+  'noteTextColor': '#fafafa'
+}}}%%
 stateDiagram-v2
     [*] --> Initializing: Power On
 
@@ -143,38 +177,93 @@ stateDiagram-v2
 
 ### LED Timing Diagram
 
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'primaryColor': '#0d3a4d',
+  'primaryTextColor': '#fafafa',
+  'primaryBorderColor': '#35B6F2',
+  'lineColor': '#35B6F2',
+  'secondaryColor': '#05212D',
+  'tertiaryColor': '#0a0a0a',
+  'background': '#0a0a0a',
+  'cScale0': '#35B6F2',
+  'cScale1': '#28a745',
+  'cScale2': '#dc3545',
+  'cScaleLabel0': '#fafafa',
+  'cScaleLabel1': '#fafafa',
+  'cScaleLabel2': '#fafafa'
+}}}%%
+gantt
+    title PRIMARY Boot (Success with Phone)
+    dateFormat X
+    axisFormat %Ss
+
+    section LED State
+    Rapid Blue Flash          :crit, blue1, 0, 15
+    5x Green Flash            :active, green1, 15, 16
+    Slow Blue Flash           :crit, blue2, 16, 25
+    Solid Green               :active, green2, 25, 30
+
+    section Events
+    SECONDARY connects        :milestone, m1, 15, 0
+    Phone connects            :milestone, m2, 25, 0
 ```
-PRIMARY Boot (Success with Phone):
-0s     5s     10s    15s    20s    25s    30s
-|------|------|------|------|------|------|
-[Rapid Blue Flash................]
-                 ^
-                 SECONDARY connects
-                 [5x Green]
-                          [Slow Blue Flash...]
-                                         ^
-                                         Phone connects
-                                         [Solid Green]
 
-PRIMARY Boot (Success without Phone):
-0s     5s     10s    15s    20s    25s    30s
-|------|------|------|------|------|------|
-[Rapid Blue Flash................]
-                 ^
-                 SECONDARY connects
-                 [5x Green]
-                          [Slow Blue Flash.............]
-                                                      ^
-                                                      Timeout
-                                                      [Solid Green]
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'primaryColor': '#0d3a4d',
+  'primaryTextColor': '#fafafa',
+  'primaryBorderColor': '#35B6F2',
+  'lineColor': '#35B6F2',
+  'secondaryColor': '#05212D',
+  'tertiaryColor': '#0a0a0a',
+  'background': '#0a0a0a',
+  'cScale0': '#35B6F2',
+  'cScale1': '#28a745',
+  'cScaleLabel0': '#fafafa',
+  'cScaleLabel1': '#fafafa'
+}}}%%
+gantt
+    title PRIMARY Boot (Success without Phone)
+    dateFormat X
+    axisFormat %Ss
 
-Boot Failure:
-0s     5s     10s    15s    20s    25s    30s
-|------|------|------|------|------|------|
-[Rapid Blue Flash................................]
-                                              ^
-                                              Timeout (no connection)
-                                              [Slow Red Flash....]
+    section LED State
+    Rapid Blue Flash          :crit, blue1, 0, 15
+    5x Green Flash            :active, green1, 15, 16
+    Slow Blue Flash           :crit, blue2, 16, 30
+    Solid Green               :active, green2, 30, 31
+
+    section Events
+    SECONDARY connects        :milestone, m1, 15, 0
+    Timeout (no phone)        :milestone, m2, 30, 0
+```
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {
+  'primaryColor': '#0d3a4d',
+  'primaryTextColor': '#fafafa',
+  'primaryBorderColor': '#35B6F2',
+  'lineColor': '#35B6F2',
+  'secondaryColor': '#05212D',
+  'tertiaryColor': '#0a0a0a',
+  'background': '#0a0a0a',
+  'cScale0': '#35B6F2',
+  'cScale1': '#dc3545',
+  'cScaleLabel0': '#fafafa',
+  'cScaleLabel1': '#fafafa'
+}}}%%
+gantt
+    title Boot Failure
+    dateFormat X
+    axisFormat %Ss
+
+    section LED State
+    Rapid Blue Flash          :crit, blue1, 0, 30
+    Slow Red Flash            :done, red1, 30, 35
+
+    section Events
+    Timeout (no connection)   :milestone, m1, 30, 0
 ```
 
 ## Connection Requirements
