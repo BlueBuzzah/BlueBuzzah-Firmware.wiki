@@ -35,31 +35,24 @@ BlueBuzzah v2 firmware architecture using Clean Architecture principles on Adafr
 }}}%%
 flowchart TB
     subgraph Presentation["Presentation Layer"]
-        PR1["BLE Command Handler"]
-        PR2["Response Formatter"]
-        PR3["LED UI"]
+        direction LR
+        PR1["BLE Command Handler"] ~~~ PR2["Response Formatter"] ~~~ PR3["LED UI"]
     end
     subgraph Application["Application Layer"]
-        AP1["Session Manager"]
-        AP2["Profile Manager"]
-        AP3["Command Processor"]
+        direction LR
+        AP1["Session Manager"] ~~~ AP2["Profile Manager"] ~~~ AP3["Command Processor"]
     end
     subgraph Domain["Domain Layer"]
-        DO1["Therapy Engine"]
-        DO2["Pattern Generator"]
-        DO3["Sync Protocol"]
+        direction LR
+        DO1["Therapy Engine"] ~~~ DO2["Pattern Generator"] ~~~ DO3["Sync Protocol"]
     end
     subgraph Infrastructure["Infrastructure Layer"]
-        IN1["BLE Service"]
-        IN2["Haptic Driver"]
-        IN3["Storage"]
-        IN4["Battery Monitor"]
+        direction LR
+        IN1["BLE Service"] ~~~ IN2["Haptic Driver"] ~~~ IN3["Storage"] ~~~ IN4["Battery Monitor"]
     end
     subgraph Hardware["Hardware Layer"]
-        HW1["nRF52840"]
-        HW2["DRV2605"]
-        HW3["TCA9548A"]
-        HW4["LRA Motors"]
+        direction LR
+        HW1["nRF52840"] ~~~ HW2["DRV2605"] ~~~ HW3["TCA9548A"] ~~~ HW4["LRA Motors"]
     end
     Presentation --> Application --> Domain --> Infrastructure --> Hardware
 ```
@@ -169,6 +162,10 @@ The system has 11 distinct states:
   'labelTextColor': '#fafafa',
   'stateBkg': '#0d3a4d',
   'stateBorder': '#35B6F2',
+  'stateLabelColor': '#fafafa',
+  'compositeBackground': '#05212D',
+  'compositeBorder': '#35B6F2',
+  'compositeTitleBackground': '#0d3a4d',
   'transitionColor': '#35B6F2',
   'transitionLabelColor': '#a3a3a3',
   'noteBkgColor': '#05212D',
@@ -178,32 +175,34 @@ The system has 11 distinct states:
 stateDiagram-v2
     [*] --> IDLE
 
-    IDLE --> CONNECTING: POWER_ON
-    CONNECTING --> READY: CONNECTED
-    CONNECTING --> ERROR: ERROR_OCCURRED
+    state "Connection" as conn {
+        IDLE --> CONNECTING: POWER_ON
+        CONNECTING --> READY: CONNECTED
+        CONNECTING --> ERROR: ERROR_OCCURRED
+        ERROR --> IDLE: RESET
+    }
+
+    state "Active Session" as session {
+        RUNNING --> PAUSED: PAUSE_SESSION
+        PAUSED --> RUNNING: RESUME_SESSION
+        RUNNING --> STOPPING: STOP_SESSION
+        PAUSED --> STOPPING: STOP_SESSION
+        STOPPING --> READY: STOPPED
+    }
+
+    state "Battery Management" as battery {
+        LOW_BATTERY --> CRITICAL_BATTERY: BATTERY_CRITICAL
+        CRITICAL_BATTERY --> IDLE: FORCED_SHUTDOWN
+    }
 
     READY --> RUNNING: START_SESSION
-    READY --> CONNECTION_LOST: DISCONNECTED
-
-    RUNNING --> PAUSED: PAUSE_SESSION
-    RUNNING --> STOPPING: STOP_SESSION
     RUNNING --> LOW_BATTERY: BATTERY_WARNING
-    RUNNING --> CONNECTION_LOST: DISCONNECTED
-
-    PAUSED --> RUNNING: RESUME_SESSION
-    PAUSED --> STOPPING: STOP_SESSION
-
     LOW_BATTERY --> RUNNING: BATTERY_OK
-    LOW_BATTERY --> CRITICAL_BATTERY: BATTERY_CRITICAL
 
-    CRITICAL_BATTERY --> IDLE: FORCED_SHUTDOWN
-
+    READY --> CONNECTION_LOST: DISCONNECTED
+    RUNNING --> CONNECTION_LOST: DISCONNECTED
     CONNECTION_LOST --> READY: RECONNECTED
     CONNECTION_LOST --> IDLE: RECONNECT_FAILED
-
-    STOPPING --> READY: STOPPED
-
-    ERROR --> IDLE: RESET
 ```
 
 ### State Descriptions
