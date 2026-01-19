@@ -61,7 +61,7 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 | **Haptic Drivers**      | 4x DRV2605 per glove via TCA9548A I2C mux              |
 | **Motors**              | 4 LRA actuators per glove (index, middle, ring, pinky) |
 | **Sync Accuracy**       | Sub-5ms bilateral synchronization                      |
-| **Connection Interval** | 7.5ms BLE                                              |
+| **Connection Interval** | 7.5-10ms requested (verified at connect)               |
 | **Firmware Version**    | 2.0.0                                                  |
 
 ## Core Concepts

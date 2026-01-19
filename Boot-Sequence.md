@@ -200,10 +200,11 @@ Boot Failure:
 
 After BLE connection:
 
-1. PRIMARY begins sending heartbeats (every 2 seconds)
+1. PRIMARY begins sending heartbeats (every 1 second via unified PING/PONG)
 2. SECONDARY monitors heartbeats for connection health
-3. PING/PONG latency measurement starts when therapy begins
-4. EMA-smoothed latency used for bilateral synchronization
+3. **Connection interval verified** - queried and logged after connection; warning if negotiated interval exceeds 12ms (phone OS may override requested 7.5ms)
+4. PING/PONG latency measurement starts immediately for clock synchronization
+5. EMA-smoothed offset used for bilateral synchronization
 
 See [Synchronization Protocol](Synchronization-Protocol) for details.
 

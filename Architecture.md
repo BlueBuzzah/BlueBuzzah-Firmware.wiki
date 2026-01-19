@@ -394,14 +394,15 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 ### Timing Constants
 
-| Constant           | Value | Description          |
-| ------------------ | ----- | -------------------- |
-| Boot timeout       | 30s   | Max boot time        |
-| Heartbeat interval | 2s    | Between heartbeats   |
-| Heartbeat timeout  | 6s    | 3 missed = lost      |
-| BLE interval       | 7.5ms | Connection interval  |
-| Default TIME_ON    | 100ms | Burst duration       |
-| Default TIME_OFF   | 67ms  | Inter-burst interval |
+| Constant           | Value | Description                     |
+| ------------------ | ----- | ------------------------------- |
+| Boot timeout       | 30s   | Max boot time                   |
+| Heartbeat interval | 1s    | Unified PING/PONG heartbeat     |
+| Heartbeat timeout  | 6s    | 6 missed = lost                 |
+| BLE interval       | 7.5ms | Requested connection interval   |
+| BLE interval warn  | >12ms | Warning if negotiated too high  |
+| Default TIME_ON    | 100ms | Burst duration                  |
+| Default TIME_OFF   | 67ms  | Inter-burst interval            |
 
 ## Build Commands
 

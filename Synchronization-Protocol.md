@@ -102,6 +102,85 @@ if (oneWay > 2 * smoothedLatency) {
 - PRIMARY uses smoothed latency to schedule local motor activation
 - Ensures both gloves buzz within acceptable sync window
 
+## PTP-Style Clock Synchronization
+
+BlueBuzzah uses a simplified IEEE 1588 PTP algorithm for clock offset calculation.
+
+### Four-Timestamp Model
+
+| Timestamp | Device | Description |
+|-----------|--------|-------------|
+| T1 | PRIMARY | PING send time |
+| T2 | SECONDARY | PING receive time |
+| T3 | SECONDARY | PONG send time |
+| T4 | PRIMARY | PONG receive time |
+
+### Offset Calculation
+
+```cpp
+// Round-trip time
+RTT = (T4 - T1) - (T3 - T2)
+
+// Clock offset (SECONDARY ahead = positive)
+offset = ((T2 - T1) + (T3 - T4)) / 2
+```
+
+### Quality Filtering
+
+| Filter | Threshold | Purpose |
+|--------|-----------|---------|
+| RTT Quality | 60ms | Reject retransmission-affected samples |
+| Offset Outlier | 5ms | Reject sudden jumps from EMA |
+
+### EMA Smoothing
+
+Clock offset uses slow EMA (α = 0.1) for stability:
+- Requires 5 valid samples before sync considered reliable
+- Outliers >5ms from smoothed value are rejected
+
+## PHY Change Detection
+
+When BLE PHY upgrades (1M → 2M), RTT characteristics change significantly:
+
+| PHY Mode | Typical RTT |
+|----------|-------------|
+| 1M | ~20ms |
+| 2M | ~10-15ms |
+
+The firmware detects PHY changes via `BLE_GAP_EVT_PHY_UPDATE` and:
+1. Resets RTT latency statistics
+2. Resets path asymmetry tracking
+3. Conditionally resets clock sync if few samples collected
+
+This ensures synchronization converges within ~5 seconds after PHY upgrade.
+
+## Path Asymmetry Tracking
+
+Path asymmetry occurs when PRIMARY handles multiple BLE connections (phone + SECONDARY), causing different latencies on outbound vs return paths.
+
+### Measurement
+
+```cpp
+asymmetry = (T2 - T1) - (T4 - T3)  // Outbound minus return
+```
+
+- **Positive asymmetry**: Outbound path slower
+- **Negative asymmetry**: Return path slower
+
+### Configuration
+
+| Constant | Value | Description |
+|----------|-------|-------------|
+| `SYNC_ASYMMETRY_CORRECTION_ENABLED` | 0 | Phase 1: measurement only |
+| `SYNC_ASYMMETRY_MIN_SAMPLES` | 10 | Samples before correction |
+| `SYNC_ASYMMETRY_MAX_CORRECTION_US` | 20000 | Maximum correction cap |
+
+### Current Status
+
+**Phase 1 (current)**: Measurement and logging only - asymmetry values visible in debug output but not applied to offset calculation.
+
+**Phase 2 (future)**: Active correction when enabled via feature flag.
+
 ## BUZZ Command
 
 Motor activation command from PRIMARY to SECONDARY.
@@ -221,9 +300,11 @@ From `config.h`:
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `HEARTBEAT_INTERVAL_MS` | 2000 | Heartbeat send interval |
-| `HEARTBEAT_TIMEOUT_MS` | 6000 | 3 missed = connection lost |
+| `HEARTBEAT_INTERVAL_MS` | 1000 | Unified PING/PONG heartbeat interval |
+| `HEARTBEAT_TIMEOUT_MS` | 6000 | 6 missed = connection lost |
 | `SYNC_TIMEOUT_MS` | 2000 | Sync command timeout |
+| `SYNC_RTT_QUALITY_THRESHOLD_US` | 60000 | RTT filter threshold (60ms) |
+| `SYNC_OUTLIER_THRESHOLD_US` | 5000 | Offset outlier threshold (5ms) |
 
 ## Implementation Details
 

@@ -78,25 +78,31 @@ The key challenge: Both hands must feel simultaneous stimulation.
 | vCR therapy requirement    | <50ms        |
 | BlueBuzzah actual          | **<5ms**     |
 
+> **PHY-Aware Convergence**: After BLE PHY upgrade (1M → 2M), synchronization converges within ~5 seconds thanks to automatic RTT statistics reset.
+
 ### How Sync Works
 
-1. **PING/PONG Latency Measurement**
+1. **PTP-Style Four-Timestamp Model**
 
-   - PRIMARY sends PING with timestamp
-   - SECONDARY responds immediately with PONG
-   - Round-trip time (RTT) measured
-   - One-way latency = RTT / 2
+   - T1: PRIMARY sends PING
+   - T2: SECONDARY receives PING
+   - T3: SECONDARY sends PONG
+   - T4: PRIMARY receives PONG
+   - Clock offset calculated from all four timestamps
 
-2. **Exponential Moving Average (EMA)**
+2. **Quality Filtering & EMA Smoothing**
 
-   - Smooths latency measurements
-   - Rejects outliers (>2x current average)
-   - Adapts to changing conditions
+   - RTT samples >60ms rejected (retransmission artifacts)
+   - Offset outliers >5ms from EMA rejected
+   - Slow EMA (α = 0.1) ensures stability
+   - Requires 5 samples before sync is reliable
 
 3. **Hardware Timer Scheduling**
    - PRIMARY schedules local motor activation
    - Delay = measured latency to match SECONDARY timing
    - nRF52840 TIMER2 provides microsecond precision
+
+See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algorithm and quality filtering.
 
 ### BUZZ Command Flow
 
