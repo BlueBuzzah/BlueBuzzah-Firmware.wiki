@@ -297,11 +297,12 @@ gantt
 
 After BLE connection:
 
-1. PRIMARY begins sending heartbeats (every 1 second via unified PING/PONG)
-2. SECONDARY monitors heartbeats for connection health
-3. **Connection interval verified** - queried and logged after connection; warning if negotiated interval exceeds 12ms (phone OS may override requested 7.5ms)
-4. PING/PONG latency measurement starts immediately for clock synchronization
-5. EMA-smoothed offset used for bilateral synchronization
+1. **1MHz hardware timebase started** - `hiresClockBegin()` brings up TIMER4 + HFXO right after the SoftDevice is enabled and before any sync traffic (radio-anchor timestamping is also initialized here when the experimental flag is on)
+2. PRIMARY begins sending PINGs (1 second idle / 4Hz during therapy via unified PING/PONG keepalive)
+3. SECONDARY monitors PING reception for connection health
+4. **Connection interval verified** - queried and logged after connection; warning if negotiated interval exceeds 12ms (phone OS may override requested 7.5ms)
+5. PING/PONG latency measurement starts immediately for clock synchronization
+6. EMA-smoothed offset used for bilateral synchronization
 
 See [Synchronization Protocol](Synchronization-Protocol) for details.
 

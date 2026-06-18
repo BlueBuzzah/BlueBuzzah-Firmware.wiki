@@ -87,11 +87,13 @@ The key challenge: Both hands must feel simultaneous stimulation.
 
 ### Synchronization Accuracy
 
-| Target                     | Achieved     |
-| -------------------------- | ------------ |
-| Human perception threshold | 20-40ms      |
-| vCR therapy requirement    | <50ms        |
-| BlueBuzzah actual          | **<5ms**     |
+| Target                     | Achieved                              |
+| -------------------------- | ------------------------------------- |
+| Human perception threshold | 20-40ms                               |
+| vCR therapy requirement    | <50ms                                 |
+| BlueBuzzah (design target) | **<50µs** (re-validation in progress) |
+
+> **Re-baselining**: Earlier "<5ms" / "<1ms" figures were measured against the FreeRTOS tick clock (~976µs quantization, since DWT was never enabled). The system now runs on a 1MHz hardware timebase (TIMER4 + HFXO); accuracy is being re-validated against that timebase — see `SYNC_VALIDATION.md`.
 
 > **PHY-Aware Convergence**: After BLE PHY upgrade (1M → 2M), synchronization converges within ~5 seconds thanks to automatic RTT statistics reset.
 
@@ -111,11 +113,12 @@ The key challenge: Both hands must feel simultaneous stimulation.
    - Offset outliers >5ms from EMA rejected
    - Slow EMA (α = 0.1) ensures stability
    - Requires 5 samples before sync is reliable
+   - **Maintenance gates** (post-convergence): lucky-packet selection (RTT near a tracked minimum) plus an innovation gate that hard re-anchors on a persistent step change
 
-3. **Hardware Timer Scheduling**
-   - PRIMARY schedules local motor activation
-   - Delay = measured latency to match SECONDARY timing
-   - nRF52840 TIMER2 provides microsecond precision
+3. **Hardware Timebase**
+   - All sync timestamps come from a 1MHz free-running counter (nRF52840 TIMER4 + HFXO crystal), giving true 1µs resolution
+   - PRIMARY schedules local motor activation; delay = measured latency to match SECONDARY timing
+   - PING/PONG runs at 1Hz when idle and 4Hz during therapy for tighter drift tracking
 
 See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algorithm and quality filtering.
 
@@ -314,8 +317,8 @@ stateDiagram-v2
 
 ### Connection Monitoring
 
-- **Heartbeat Protocol**: PRIMARY sends heartbeat every 2 seconds
-- **Timeout**: SECONDARY halts after 6 seconds without heartbeat (3 missed)
+- **Keepalive (unified PING/PONG)**: PRIMARY sends a PING every 1 second when idle, 4Hz during therapy
+- **Timeout**: SECONDARY halts after 6 seconds without a PING (6 missed)
 - **Motor Shutoff**: Immediate motor stop on connection loss
 
 ### Battery Protection

@@ -70,6 +70,8 @@ BlueBuzzah-Firmware/
 │   ├── hardware.h             # HapticController, BatteryMonitor
 │   ├── ble_manager.h          # BLE communication
 │   ├── sync_protocol.h        # PING/PONG, clock sync
+│   ├── hires_clock.h          # 1MHz hardware timebase (TIMER4 + HFXO)
+│   ├── radio_anchor.h         # Radio-event anchor timestamping (experimental)
 │   ├── therapy_engine.h       # Pattern generation, execution
 │   ├── state_machine.h        # Therapy state machine
 │   ├── menu_controller.h      # BLE command parsing
@@ -93,6 +95,8 @@ BlueBuzzah-Firmware/
 | `profile_manager` | Therapy parameter management  | Application    |
 | `therapy_engine`  | Pattern generation, execution | Domain         |
 | `sync_protocol`   | PRIMARY-SECONDARY messaging   | Domain         |
+| `hires_clock`     | 1MHz hardware timebase (TIMER4 + HFXO) | Infrastructure |
+| `radio_anchor`    | Radio-event anchor timestamping (experimental) | Infrastructure |
 | `state_machine`   | Therapy state transitions     | Domain         |
 | `ble_manager`     | BLE radio, connections        | Infrastructure |
 | `hardware`        | Motor control, battery, I2C   | Infrastructure |
@@ -130,7 +134,7 @@ if (deviceConfig.role == DeviceRole::PRIMARY) {
 | Advertise BLE          | "BlueBuzzah" name  |
 | Accept connections     | Phone + SECONDARY  |
 | Orchestrate therapy    | Send BUZZ commands |
-| Send heartbeats        | Every 2 seconds    |
+| Send PING keepalive    | 1Hz idle / 4Hz therapy |
 | Broadcast parameters   | On profile changes |
 | Process phone commands | Via MenuController |
 
@@ -139,9 +143,9 @@ if (deviceConfig.role == DeviceRole::PRIMARY) {
 | Function                    | Description            |
 | --------------------------- | ---------------------- |
 | Scan for PRIMARY            | Connect during boot    |
-| Receive SYNC commands       | START, BUZZ, HEARTBEAT |
+| Receive SYNC commands       | START, MACROCYCLE, PING |
 | Execute synchronized buzzes | After command received |
-| Monitor heartbeat timeout   | 6 seconds              |
+| Monitor keepalive timeout   | 6 seconds              |
 | Safety halt                 | If PRIMARY disconnects |
 
 See [System Concepts](System-Concepts) for more on PRIMARY-SECONDARY architecture.
@@ -425,7 +429,7 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 - Boot sequence failure
 - I2C initialization failure
-- Heartbeat timeout
+- Keepalive timeout
 
 **Level 2: Recoverable Errors** (Log + Continue)
 
@@ -444,7 +448,7 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 | ------------- | ------- | ----------------- |
 | Boot sequence | 30s     | Red LED, halt     |
 | BLE scan      | 30s     | Red LED, halt     |
-| Heartbeat     | 6s      | Reconnect attempt |
+| Keepalive     | 6s      | Reconnect attempt |
 | SYNC command  | 10s     | Log warning       |
 
 ## Hardware Reference
@@ -478,8 +482,10 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 | Constant           | Value | Description                     |
 | ------------------ | ----- | ------------------------------- |
 | Boot timeout       | 30s   | Max boot time                   |
-| Heartbeat interval | 1s    | Unified PING/PONG heartbeat     |
-| Heartbeat timeout  | 6s    | 6 missed = lost                 |
+| Sync/keepalive (idle)    | 1s    | Unified PING/PONG (clock sync + keepalive) |
+| Sync/keepalive (therapy) | 250ms (4Hz) | Higher-cadence sync during therapy |
+| Keepalive timeout  | 6s    | 6 missed = lost                 |
+| Timebase resolution | 1µs  | 1MHz hardware counter (TIMER4 + HFXO) |
 | BLE interval       | 7.5ms | Requested connection interval   |
 | BLE interval warn  | >12ms | Warning if negotiated too high  |
 | Default TIME_ON    | 100ms | Burst duration                  |
