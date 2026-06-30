@@ -20,13 +20,15 @@ PRIMARY-SECONDARY bilateral synchronization protocol for coordinated therapy.
 | `PAUSE_SESSION` | P→S | Pause active session |
 | `RESUME_SESSION` | P→S | Resume paused session |
 | `STOP_SESSION` | P→S | End therapy session |
-| `BUZZ` | P→S | Activate a single motor |
-| `DEACTIVATE` | P→S | Deactivate motor |
-| `MC` (MACROCYCLE) | P→S | Batched therapy events (12 per message) — primary therapy path |
+| `MC` (MACROCYCLE) | P→S | Batched therapy events (up to 12 per message) — the therapy path |
 | `MC_ACK` (MACROCYCLE_ACK) | S→P | Acknowledge a macrocycle |
 | `PING` | P→S | Latency measurement + keepalive |
 | `PONG` | S→P | Latency measurement response |
 | `DEBUG_FLASH` | P→S | Synchronized debug LED flash |
+| `BUZZ` | — | Reserved / unused (see note) |
+| `DEACTIVATE` | — | Reserved / unused (see note) |
+
+> **Reserved types:** `BUZZ` and `DEACTIVATE` exist in the `SyncCommandType` enum and have factory/string-table entries, but neither is sent on the wire. Single-motor activation was superseded by `MC` batching, and motor turn-off is handled locally by the SECONDARY's paired activate/deactivate `ActivationQueue` — no over-the-air `DEACTIVATE` is emitted. They carry no payload parameters; if ever serialized they would be `BUZZ:seq|<micros>` / `DEACTIVATE:seq|<micros>` (the `<micros>` timestamp is the construction time the constructor stamps, not `0`).
 
 ## Message Format
 
@@ -38,9 +40,9 @@ COMMAND:sequence_id|timestamp|value|value|...
 
 | Field | Type | Description |
 |-------|------|-------------|
-| COMMAND | string | Command name (e.g., `BUZZ`, `PING`, `MC`) |
+| COMMAND | string | Command name (e.g., `START_SESSION`, `PING`, `MC`) |
 | sequence_id | uint32 | Monotonically increasing ID |
-| timestamp | uint64 | Microseconds since boot (`0` when the command doesn't use it, e.g. PONG) |
+| timestamp | uint64 | Construction time in microseconds since boot (`getMicros()`), always emitted; carries T1 for PING; ignored by the receiver (but still non-zero) for commands that don't use it, e.g. PONG / MC_ACK |
 | value... | positional | Optional payload values, pipe-delimited |
 
 - Field delimiter: `|` (pipe)
@@ -51,13 +53,15 @@ COMMAND:sequence_id|timestamp|value|value|...
 
 ```
 START_SESSION:1|50000
-BUZZ:42|1234567890|0|100|100|235
 PING:5|1000000
-PONG:5|0|1000500|1000600
-MC_ACK:42|0
+PONG:5|1000550|1000500|1000600
+MC:7|0|5050000|0|12345|100|12|0,0,100|167,1,100,7|...
+MC_ACK:7|5050120
 ```
 
-> `PING:5|1000000` carries T1 in the timestamp field. `PONG:5|0|1000500|1000600` carries T2 and T3 as positional values (timestamp field unused → `0`), and optionally two more anchor values when [connection-anchor timestamping](#connection-anchor-timestamping-experimental) is enabled. T1/T3 are stamped at SoftDevice handoff, not at message creation — see [Transmit Timestamping](#transmit-timestamping).
+> `serialize()` **always** emits the `seq|timestamp` pair. The timestamp is the message's **construction time** (`getMicros()`, microseconds since boot, set by the `SyncCommand` constructor) — it is **not** `0` at runtime. `createPingWithT1` overrides it with T1; for messages that don't use it (`PONG`, `MC_ACK`, session control) the receiver ignores the field, but it still carries a construction-time value. When the timestamp exceeds 32 bits (uptime > ~71 min) it is emitted as `tsHigh` immediately followed by `tsLow` zero-padded to 9 digits, concatenated into the single timestamp field (no extra pipe).
+>
+> `PING:5|1000000` carries T1 in the timestamp field. In `PONG:5|1000550|1000500|1000600` the first field is the PONG's construction time (ignored by the PTP math); T2 and T3 follow as positional data values, plus two more anchor values when [connection-anchor timestamping](#connection-anchor-timestamping-experimental) is enabled. T1/T3 are stamped at SoftDevice handoff, not at message creation — see [Transmit Timestamping](#transmit-timestamping). The `MC` macrocycle format is separate and has no `timestamp` field (see [MACROCYCLE Command](#macrocycle-command)).
 
 ## PING/PONG Latency Measurement
 
@@ -97,7 +101,7 @@ sequenceDiagram
 
     P->>S: PING:seq|T1
     Note over S: Receives, replies with T2, T3
-    S->>P: PONG:seq|0|T2|T3
+    S->>P: PONG:seq|tx_micros|T2|T3
     Note over P: Calculate RTT and PTP offset
 ```
 
@@ -116,16 +120,16 @@ Latency values are smoothed using Exponential Moving Average:
 
 | Parameter | Value | Description |
 |-----------|-------|-------------|
-| Alpha (α) | 0.3 | Smoothing factor (3/10) |
-| MIN_SAMPLES | 3 | Minimum samples before using smoothed value |
-| OUTLIER_MULT | 2 | Reject if > 2x current average |
+| Alpha (α) | 0.3 | Smoothing factor (`EMA_ALPHA_NUM`/`EMA_ALPHA_DEN` = 3/10) |
+| MIN_SAMPLES | 3 | Minimum samples before using smoothed value and before outlier rejection arms |
+| OUTLIER_MULT | 3 | Reject if > 3x current average |
 
 ```cpp
 // EMA formula: new = α * measured + (1-α) * previous
 smoothedLatency = (3 * oneWay + 7 * smoothedLatency) / 10;
 
-// Outlier rejection
-if (oneWay > 2 * smoothedLatency) {
+// Outlier rejection (only after MIN_SAMPLES collected)
+if (_sampleCount >= MIN_SAMPLES && oneWay > OUTLIER_MULT * smoothedLatency) {
     return;  // Reject spike, keep previous value
 }
 ```
@@ -248,39 +252,51 @@ asymmetry = (T2 - T1) - (T4 - T3)  // Outbound minus return
 
 **Phase 2 (future)**: Active correction when enabled via feature flag.
 
-## BUZZ Command
+## MACROCYCLE Command
 
-Single-motor activation command from PRIMARY to SECONDARY.
+The therapy path. PRIMARY batches a whole macrocycle of events into a single `MC` message instead of sending motors one at a time. SECONDARY applies the clock offset once to `baseTime`, schedules every event on its `ActivationQueue`, and replies `MC_ACK`.
 
-> **Note:** During an active therapy session, events are not sent one-by-one — PRIMARY batches 12 events into a single `MC` (MACROCYCLE) message (see the firmware `SYNCHRONIZATION_PROTOCOL.md` for the MACROCYCLE format). `BUZZ` remains the single-event form.
-
-### Format
+### Wire Format (V5)
 
 ```
-BUZZ:sequence_id|timestamp|finger|amplitude|duration_ms|frequency_hz
+MC:seq|baseHigh|baseLow|offHigh|offLow|dur|count|d,f,a[,fo]|d,f,a[,fo]|...
 ```
 
-| Field | Range | Description |
-|-------|-------|-------------|
-| finger | 0-3 | Finger index (Index, Middle, Ring, Pinky) |
-| amplitude | 0-100 | Intensity percentage |
-| duration_ms | 10-1000 | Motor ON time in milliseconds |
-| frequency_hz | 210-260 | Motor frequency in Hz (Custom vCR) |
+| Field | Description |
+|-------|-------------|
+| seq | Sequence number, echoed in `MC_ACK` |
+| baseHigh / baseLow | High/low 32 bits of `baseTime` (µs, PRIMARY clock) — split to preserve full µs precision and avoid 64-bit `printf` on Cortex-M4 |
+| offHigh / offLow | High/low 32 bits of the signed `clockOffset` (µs) |
+| dur | Common motor ON duration for every event in this macrocycle (ms) |
+| count | Number of events that follow (typically 12: 3 patterns × 4 fingers) |
+| d | Delta from `baseTime` to this event's activation (ms) |
+| f | Finger index (0-3: Index, Middle, Ring, Pinky) |
+| a | Amplitude percentage (0-100) |
+| fo | Frequency offset (**optional**, omitted when 0): `fo = (freqHz − 200) / 5`, decoded as `freqHz = 200 + fo × 5` (`MACROCYCLE_FREQ_BASE` = 200, `MACROCYCLE_FREQ_STEP` = 5) |
 
 ### Example
 
 ```
-BUZZ:42|1234567890|0|100|100|235
+MC:1|0|5050000|0|12345|100|12|0,0,100|167,1,100|334,2,100,7|...
 ```
 
-Activates finger 0 (Index) at 100% amplitude for 100ms at 235Hz.
+Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event, 12 events. The first event fires `baseTime + 0ms` on finger 0 at 100% (no `fo` → frequency unchanged); the third fires `baseTime + 334ms` on finger 2 at 100% with `fo=7` → 235Hz.
+
+### MACROCYCLE_ACK
+
+```
+MC_ACK:seq|<micros>
+```
+
+SECONDARY's acknowledgement carries no payload. Its always-present timestamp field holds the ACK's construction time (`getMicros()`), which PRIMARY ignores — ACK matching keys on `seq`.
 
 ### Frequency Randomization
 
-For Custom vCR profile, motor frequency is randomized at the start of each pattern cycle:
-- Range: 210-260 Hz in 5 Hz steps (210, 215, 220, ..., 260)
-- Each finger gets an independent random frequency
-- PRIMARY computes frequencies and sends to SECONDARY via BUZZ command
+For the Custom vCR profile, motor frequency is randomized per finger at the start of each pattern cycle and carried in each event's `fo` field (there is no `BUZZ` traffic):
+
+- PRIMARY draws `freq = frequencyMin + random(0, steps+1) × 5`, where `steps = (frequencyMax − frequencyMin) / 5`.
+- The default range is **210-260 Hz** in 5 Hz steps; the range is profile-configurable via `setFrequencyRange(minHz, maxHz)`.
+- Each finger gets an independent random frequency, encoded as `fo` in the `MC` event and decoded by SECONDARY.
 
 ## Keepalive Protocol
 
@@ -393,23 +409,30 @@ extern SequenceGenerator g_sequenceGenerator;
 Factory methods for creating commands:
 
 ```cpp
-SyncCommand::createBuzz(sequenceId, finger, amplitude, durationMs, frequencyHz);
-SyncCommand::createPingWithT1(sequenceId, t1);            // PING carrying T1
-SyncCommand::createPongWithTimestamps(sequenceId, t2, t3);// PONG carrying T2, T3
-SyncCommand::createPongWithAnchor(sequenceId, t2, t3, anchorUs); // experimental anchor form
 SyncCommand::createStartSession(sequenceId);
 SyncCommand::createPauseSession(sequenceId);
 SyncCommand::createResumeSession(sequenceId);
 SyncCommand::createStopSession(sequenceId);
+SyncCommand::createDeactivate(sequenceId);                 // reserved (not sent on the wire)
+SyncCommand::createPing(sequenceId);                       // PING without timestamp
+SyncCommand::createPingWithT1(sequenceId, t1);             // PING carrying T1
+SyncCommand::createPong(sequenceId);                       // PONG without timestamps
+SyncCommand::createPongWithTimestamps(sequenceId, t2, t3); // PONG carrying T2, T3
+SyncCommand::createPongWithAnchor(sequenceId, t2, t3, anchorUs); // experimental anchor form
+SyncCommand::createDebugFlash(sequenceId);
+SyncCommand::createDebugFlashWithTime(sequenceId, flashTime);
+SyncCommand::createMacrocycleAck(sequenceId);
 ```
+
+> There is **no** `createBuzz` factory — the `BUZZ` enum value is reserved/unused. Macrocycles are serialized through `SyncCommand::serializeMacrocycle(buffer, size, macrocycle)` rather than a `create…` factory.
 
 ### Serialization
 
 ```cpp
-SyncCommand cmd = SyncCommand::createBuzz(42, 0, 100, 100, 235);
+SyncCommand cmd = SyncCommand::createPingWithT1(5, 1000000);
 char buffer[128];
 cmd.serialize(buffer, sizeof(buffer));
-// Result: "BUZZ:42|1234567890|0|100|100|235"
+// Result: "PING:5|1000000"
 ```
 
 ### Deserialization

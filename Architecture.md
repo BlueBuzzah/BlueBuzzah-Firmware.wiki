@@ -133,7 +133,7 @@ if (deviceConfig.role == DeviceRole::PRIMARY) {
 | ---------------------- | ------------------ |
 | Advertise BLE          | "BlueBuzzah" name  |
 | Accept connections     | Phone + SECONDARY  |
-| Orchestrate therapy    | Send BUZZ commands |
+| Orchestrate therapy    | Send MACROCYCLE messages |
 | Send PING keepalive    | 1Hz idle / 4Hz therapy |
 | Broadcast parameters   | On profile changes |
 | Process phone commands | Via MenuController |
@@ -378,12 +378,14 @@ sequenceDiagram
     participant SS as SECONDARY Sync
     participant SE as SECONDARY Engine
 
-    PE->>PS: Start macrocycle
+    PE->>PS: Build macrocycle (up to 12 events)
+    PS->>SS: MACROCYCLE(baseTime, clockOffset, events[finger, amplitude, freqOffset])
+    SS->>PS: MACROCYCLE_ACK
+    SS->>SE: Schedule all events on ActivationQueue
 
-    loop Each burst
-        PE->>PE: Execute buzz (PRIMARY)
-        PS->>SS: BUZZ(finger, amplitude, frequency)
-        SS->>SE: Execute buzz (SECONDARY)
+    loop Each scheduled event
+        PE->>PE: Execute event at absolute time (PRIMARY)
+        SE->>SE: Execute event at absolute time (SECONDARY)
     end
 ```
 

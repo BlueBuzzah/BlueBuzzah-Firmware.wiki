@@ -96,7 +96,7 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 
 ### Synchronization
 
-- Command-driven architecture - PRIMARY sends explicit BUZZ commands
+- Command-driven architecture - PRIMARY sends batched MACROCYCLE messages
 - PING/PONG latency measurement with EMA smoothing
 - Hardware timer scheduling for sub-5ms bilateral accuracy
 

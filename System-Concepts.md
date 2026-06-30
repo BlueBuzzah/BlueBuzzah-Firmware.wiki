@@ -44,7 +44,7 @@ flowchart TB
     subgraph PRIMARY["PRIMARY"]
         P1["Controls therapy timing"]
         P2["Generates patterns and seeds"]
-        P3["Sends BUZZ commands to SECONDARY"]
+        P3["Sends MACROCYCLE commands to SECONDARY"]
         P4["Connects to smartphone app"]
         P5["Measures latency via PING/PONG"]
     end
@@ -122,7 +122,9 @@ The key challenge: Both hands must feel simultaneous stimulation.
 
 See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algorithm and quality filtering.
 
-### BUZZ Command Flow
+### MACROCYCLE Command Flow
+
+Therapy is delivered as batched **macrocycles**, not single `BUZZ` commands. PRIMARY computes a whole macrocycle (up to 12 events), schedules them at an absolute future `baseTime`, sends one `MC` message carrying the clock offset, and both gloves fire the same events at the same absolute times. (`BUZZ` is a reserved/unused command type — see the [Synchronization Protocol](Synchronization-Protocol#macrocycle-command).)
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {
@@ -154,11 +156,11 @@ sequenceDiagram
     participant P as PRIMARY
     participant S as SECONDARY
 
-    P->>S: BUZZ:0|100
-    Note over P: Waits measured latency
-    Note over S: Receives, executes immediately
-    P->>P: Execute local buzz
-    Note over P,S: Motors activate within 10ms of each other
+    Note over P: Build macrocycle (12 events) at baseTime = now + lead time
+    P->>S: MC:seq|baseTime|clockOffset|...|events
+    S->>P: MC_ACK:seq
+    Note over S: Apply offset, schedule all events on ActivationQueue
+    Note over P,S: Both gloves fire each event at its absolute scheduled time (<2ms apart)
 ```
 
 ## Therapy Patterns
@@ -259,7 +261,7 @@ The Custom vCR profile includes motor frequency randomization:
 - **Frequency Range**: 210-260 Hz in 5 Hz steps
 - **Timing**: Randomized at the start of each pattern cycle
 - **Per-Finger**: Each finger receives an independent random frequency
-- **Bilateral Sync**: PRIMARY computes frequencies and sends to SECONDARY via BUZZ command
+- **Bilateral Sync**: PRIMARY computes per-finger frequencies and encodes them as the `fo` field of each `MC` (macrocycle) event
 
 ### Custom Parameters
 
@@ -335,7 +337,7 @@ stateDiagram-v2
 ## Related Documentation
 
 - [Architecture](Architecture) - Technical implementation details
-- [Synchronization Protocol](Synchronization-Protocol) - Deep dive into PING/PONG and BUZZ
+- [Synchronization Protocol](Synchronization-Protocol) - Deep dive into PING/PONG and MACROCYCLE
 - [Boot Sequence](Boot-Sequence) - Connection establishment process
 - [BLE Protocol](BLE-Protocol) - Complete command reference
 
