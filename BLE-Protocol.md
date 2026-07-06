@@ -1,8 +1,11 @@
 # BLE Protocol
 
-Complete BLE command reference for BlueBuzzah v2.0.0.
+**This page is the formal source of truth for the BlueBuzzah phone↔firmware BLE protocol.**
 
-**Implementation**: `MenuController` (`src/menu_controller.cpp`)
+Every command syntax, response format, parameter range, and error string below is verified against the firmware implementation (`src/menu_controller.cpp`, `src/ble_manager.cpp`, `src/profile_manager.cpp` @ firmware v2.0.0, verified 2026-07-06). Where the implementation has a known defect, it is documented inline rather than papered over — the protocol describes what the firmware *does*, not what it was meant to do.
+
+> [!IMPORTANT]
+> **Contract change policy:** any firmware change to a command, response, error string, or parameter range MUST update this page in the same PR — and the BuzzahBuddy app's `MockBluetoothService` must be updated to match byte-for-byte. The mock is the app's de-facto firmware; divergence here is how integration defects happen.
 
 ## Connection
 
@@ -37,426 +40,359 @@ flowchart LR
 ```
 
 > [!NOTE]
-> Connect **only to PRIMARY** (device named "BlueBuzzah"). PRIMARY automatically communicates with SECONDARY.
+> Connect **only to PRIMARY**. Both roles advertise/carry the name `BlueBuzzah` (`BLE_NAME`, `config.h`), but SECONDARY never advertises for phones — it runs as a BLE central and connects to PRIMARY itself. PRIMARY accepts 2 peripheral connections (phone + SECONDARY) and distinguishes them by an `IDENTIFY:SECONDARY` handshake within 1000&nbsp;ms of connect; an unidentified connection defaults to PHONE. A phone app may optionally send `IDENTIFY:PHONE` immediately after connecting to skip the 1000&nbsp;ms wait (handled explicitly, no response sent).
+
+### Link Parameters
+
+| Parameter | Value | Source |
+| --- | --- | --- |
+| ATT MTU | **200 bytes** (`BLE_MTU`, local const) | `ble_manager.cpp` `BLEManager::begin()` / `configPrphConn` |
+| Connection interval | 7.5–10 ms | `config.h` `BLE_INTERVAL_MIN/MAX_MS` |
+| Advertising | continuous; NUS UUID in the primary advertising packet (scan-response fallback if full); device name in scan response; restart on disconnect | `ble_manager.cpp` `setupAdvertising()` |
+| Authentication | **none** — any phone in range may connect and issue commands | (`BLE_AUTH_TOKEN` in `config.h` is dead code) |
 
 ## Message Format
 
-### Commands
+### Commands (App → Glove)
 
 ```
 COMMAND_NAME:ARG1:ARG2:...\x04
 ```
 
-- Arguments separated by `:` (colon)
-- Commands end with `\x04` (EOT character)
+Parsing rules (from `MenuController::parseCommand`):
 
-### Responses
+- **Only `\x04` (EOT) terminates a message over BLE** — the firmware buffers incoming bytes until it sees EOT. `\r` bytes are stripped as received; `\n` is stored verbatim and is **not** a wire-level terminator (a client sending `\n` without `\x04` will hang the command until buffer overflow). Once a complete message is received, the parser additionally treats `\n`/`\r` as end-of-command when tokenizing.
+- Command and arguments are split on `:` (colon). Colons cannot appear inside argument values.
+- The command token is case-insensitive (uppercased by firmware); **argument values are not**, with these exceptions matched case-insensitively: booleans (`true`/`false` where noted), `TYPE` values (`LRA`/`ERM`), and `PATTERN` values (lowercased on store).
+- Limits: command ≤ 31 chars; ≤ 16 arguments of ≤ 63 chars each; whole message ≤ 255 bytes (256-byte RX buffer). **On RX-buffer overflow the entire message is silently discarded** — no error is returned; the app-side command will simply time out.
+
+### Responses (Glove → App)
 
 ```
 KEY1:VALUE1\nKEY2:VALUE2\n\x04
 ```
 
-- KEY:VALUE pairs separated by `\n` (newline)
-- All responses end with `\x04` (EOT character)
-- Errors: First line is `ERROR:description`
+- `KEY:VALUE` lines separated by `\n`; a single trailing `\x04` terminates the response. Each line ≤ 127 chars.
+- Errors: single line `ERROR:<description>` followed by `\x04`. See [Error Strings](#error-strings).
+- Booleans are emitted as lowercase `true`/`false`. Floats use fixed decimals as specified per command.
 
-### Example
+> [!WARNING]
+> **TX size limit — responses ≥ 255 bytes are silently dropped.** `BLEManager::enqueueTx` rejects any message ≥ `MESSAGE_BUFFER_SIZE − 1` (255 bytes) and the menu layer ignores the failure. `HELP` (~394 bytes) is affected today; `PROFILE_LIST` would be if profile names grow. There is **no chunking** — a dropped response looks like a timeout to the app.
+
+> [!NOTE]
+> **There are no unsolicited firmware→phone messages.** Battery warnings, session completion, secondary-glove loss, and error states are only observable by polling — and only `SESSION_STATUS` exposes the full state (see [Session States](#session-states)). Every response is a direct reply to a phone command.
+
+## Command Summary
+
+| Category             | Commands                                                                   | Count  |
+| -------------------- | -------------------------------------------------------------------------- | ------ |
+| Device Information   | INFO, BATTERY, PING ⚠                                                      | 3      |
+| Therapy Profiles     | PROFILE_LIST, PROFILE_LOAD ⚠, PROFILE_GET, PROFILE_CUSTOM                  | 4      |
+| Session Control      | SESSION_START, SESSION_PAUSE, SESSION_RESUME, SESSION_STOP, SESSION_STATUS | 5      |
+| Parameter Adjustment | PARAM_SET                                                                  | 1      |
+| Calibration          | CALIBRATE_START, CALIBRATE_BUZZ ⚠, CALIBRATE_STOP                          | 3      |
+| System               | HELP ⚠, RESTART, THERAPY_LED_OFF, DEBUG                                    | 4      |
+| Debug (undocumented before v2 spec) | TEST, STOP                                                  | 2      |
+| **Total**            |                                                                            | **22** |
+
+⚠ = has a known defect; see the command's entry and [Known Defects](#known-defects).
+
+## Command Reference
+
+### INFO
+
+Device identity, battery, and coarse status. No arguments.
+
+```
+Send: INFO\x04
+Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:2.0.0\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
+```
+
+- `BATP`/`BATS`: PRIMARY/SECONDARY battery voltage, `%.2f`. When SECONDARY is connected, the firmware defers the response while it queries SECONDARY (internal `GET_BATTERY`, 1000 ms timeout); on timeout or no SECONDARY, `BATS` is `0.00`. A concurrent INFO/BATTERY while a query is pending returns `BATS:0.00` immediately.
+- `STATUS` is a **collapsed 4-value approximation**: `IDLE`/`RUNNING`/`PAUSED`/`READY` only. Error/battery/connection states are invisible here — poll `SESSION_STATUS` for the true state.
+- Errors: none (always succeeds).
+
+### BATTERY
+
+Battery voltages only. Same deferred-SECONDARY behavior as INFO; no `STATUS` field.
 
 ```
 Send: BATTERY\x04
 Recv: BATP:3.72\nBATS:3.68\n\x04
 ```
 
-## Command Summary
-
-| Category             | Commands                                                                   | Count  |
-| -------------------- | -------------------------------------------------------------------------- | ------ |
-| Device Information   | INFO, BATTERY, PING                                                        | 3      |
-| Therapy Profiles     | PROFILE_LIST, PROFILE_LOAD, PROFILE_GET, PROFILE_CUSTOM                    | 4      |
-| Session Control      | SESSION_START, SESSION_PAUSE, SESSION_RESUME, SESSION_STOP, SESSION_STATUS | 5      |
-| Parameter Adjustment | PARAM_SET                                                                  | 1      |
-| Calibration          | CALIBRATE_START, CALIBRATE_BUZZ, CALIBRATE_STOP                            | 3      |
-| System               | HELP, RESTART                                                              | 2      |
-| **Total**            |                                                                            | **18** |
-
-## Device Information Commands
-
-### INFO
-
-Get comprehensive device information.
-
-**Request:** `INFO\x04`
-
-**Response:**
-
-```
-ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:2.0.0\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
-```
-
-| Field  | Description                          |
-| ------ | ------------------------------------ |
-| ROLE   | PRIMARY or SECONDARY                 |
-| NAME   | BLE device name                      |
-| FW     | Firmware version                     |
-| BATP   | PRIMARY battery voltage              |
-| BATS   | SECONDARY battery voltage (or "N/A") |
-| STATUS | IDLE, RUNNING, or PAUSED             |
-
-### BATTERY
-
-Get battery voltage for both gloves.
-
-**Request:** `BATTERY\x04`
-
-**Response:**
-
-```
-BATP:3.72\nBATS:3.68\n\x04
-```
-
-**Battery Thresholds:**
-
-| Status   | Voltage  | LED                   |
-| -------- | -------- | --------------------- |
-| Good     | >3.4V    | Green                 |
-| Low      | <3.4V    | Orange                |
-| Critical | <3.3V    | Red (therapy blocked) |
-
 ### PING
 
-Connection test for latency measurement.
-
-**Request:** `PING\x04`
-
-**Response:**
-
-```
-PONG:\n\x04
-```
-
-## Therapy Profile Commands
+> [!CAUTION]
+> **Unreachable over BLE (known defect).** `PING` is also an internal PRIMARY↔SECONDARY sync message, and the internal-message prefix filter runs before command dispatch — a phone `PING\x04` is silently swallowed with **no response**. Do not use PING for connectivity checks; poll `SESSION_STATUS` or `BATTERY` instead. If fixed, the response would be `PONG:\n\x04` (note the trailing colon).
 
 ### PROFILE_LIST
 
-List available therapy profiles.
-
-**Request:** `PROFILE_LIST\x04`
-
-**Response:**
+Lists built-in profiles. No arguments.
 
 ```
-PROFILE:1:Regular VCR\nPROFILE:2:Noisy VCR\nPROFILE:3:Hybrid VCR\n\x04
+Send: PROFILE_LIST\x04
+Recv: PROFILE:1:regular_vcr\nPROFILE:2:noisy_vcr\nPROFILE:3:hybrid_vcr\nPROFILE:4:custom_vcr\nPROFILE:5:gentle\nPROFILE:6:quick_test\n\x04
 ```
+
+- One `PROFILE:<id>:<name>` line per profile, IDs are 1-based. **There are 6 built-in profiles** (see [Built-in Profiles](#built-in-profiles)).
+- Errors: `ERROR:Profile manager not available`
 
 ### PROFILE_LOAD
 
-Load therapy profile by ID.
-
-**Request:** `PROFILE_LOAD:2\x04`
-
-**Profiles:**
-
-| ID  | Profile     | Description                                      |
-| --- | ----------- | ------------------------------------------------ |
-| 1   | Regular VCR | Non-mirrored, no jitter                          |
-| 2   | Noisy VCR   | Mirrored with 23.5% jitter                       |
-| 3   | Hybrid VCR  | Non-mirrored with 23.5% jitter                   |
-| 4   | Custom VCR  | Variable amplitude & frequency randomization     |
-| 5   | Gentle      | Lower amplitude, sequential pattern (v2)         |
-| 6   | Quick Test  | 5-minute session for testing (v2)                |
-
-**Response (Success):**
+Loads a built-in profile by ID, persists it, then **reboots the device**.
 
 ```
-STATUS:REBOOTING\nPROFILE:Noisy VCR\n\x04
+Send: PROFILE_LOAD:2\x04
+Recv: STATUS:REBOOTING\nPROFILE:noisy_vcr\n\x04
 ```
 
-**Response (Error):**
-
-```
-ERROR:Invalid profile ID\n\x04
-```
+- After the response the firmware waits 100 ms and issues a system reset. The BLE connection drops; the app should expect the disconnect and reconnect (~3 s).
+- Errors: `ERROR:Profile ID required` · `ERROR:Profile manager not available` · `ERROR:Invalid profile ID`
 
 > [!WARNING]
-> Cannot load profiles during active session. Send `SESSION_STOP` first.
+> **No active-session guard (known defect).** Unlike `PROFILE_CUSTOM`/`PARAM_SET`/`CALIBRATE_START`, `PROFILE_LOAD` does not reject during a running session — it stops therapy and reboots immediately. Clients must guard against sending it mid-session until the firmware adds the guard.
 
 ### PROFILE_GET
 
-Get current profile settings.
-
-**Request:** `PROFILE_GET\x04`
-
-**Response:**
+Returns the currently loaded profile's parameters. No arguments.
 
 ```
-TYPE:LRA\nFREQ:250\nON:0.100\nOFF:0.067\nSESSION:120\nAMPMIN:50\nAMPMAX:100\nPATTERN:RNDP\nMIRROR:1\nJITTER:23.5\n\x04
+Send: PROFILE_GET\x04
+Recv: TYPE:LRA\nFREQ:250\nON:100.0\nOFF:67.0\nSESSION:120\nAMPMIN:100\nAMPMAX:100\nPATTERN:rndp\nMIRROR:1\nJITTER:23.5\n\x04
 ```
+
+- `ON`/`OFF` are **milliseconds** (`%.1f`), `SESSION` is minutes, `JITTER` is percent (`%.1f`), `MIRROR` is `0`/`1`.
+- Errors: `ERROR:Profile manager not available` · `ERROR:No profile loaded`
 
 ### PROFILE_CUSTOM
 
-Set custom therapy parameters.
-
-**Request:** `PROFILE_CUSTOM:ON:0.150:OFF:0.080:FREQ:210:JITTER:10\x04`
-
-**Response:**
+Applies KEY:VALUE parameter pairs to the current in-memory profile (not persisted; does not reboot).
 
 ```
-STATUS:CUSTOM_LOADED\n\x04
+Send: PROFILE_CUSTOM:FREQ:250:ON:100:OFF:67\x04
+Recv: STATUS:CUSTOM_LOADED\n\x04
 ```
 
-Only include parameters you want to change. Omitted parameters use current values.
-
-## Session Control Commands
+- Requires an even number of arguments (≥ 2), applied in order; first invalid pair aborts with an error (earlier pairs in the same command **have already been applied**).
+- Valid keys and ranges: see [Parameters](#parameters).
+- Errors: `ERROR:Cannot modify parameters during active session` · `ERROR:Invalid parameter format (KEY:VALUE pairs required)` · `ERROR:Profile manager not available` · `ERROR:Invalid parameter: <KEY>`
 
 ### SESSION_START
 
-Start therapy session.
-
-**Request:** `SESSION_START\x04`
-
-**Response (Success):**
+Starts a therapy session using the current profile. Notifies SECONDARY if connected.
 
 ```
-SESSION_STATUS:RUNNING\n\x04
+Send: SESSION_START\x04
+Recv: SESSION_STATUS:RUNNING\n\x04
 ```
 
-**Prerequisites:**
+- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Battery too low` (PRIMARY battery critical)
+- Pattern mapping nuance: the engine maps `PATTERN` `rndp`→RNDP and `sequential`→SEQUENTIAL; a profile with `PATTERN:mirrored` runs as **RNDP** (mirroring is governed solely by the separate `MIRROR` flag).
 
-- SECONDARY must be connected
-- Both batteries >3.3V
-- No session already running
-
-### SESSION_PAUSE
-
-Pause active session.
-
-**Request:** `SESSION_PAUSE\x04`
-
-**Response:**
+### SESSION_PAUSE / SESSION_RESUME / SESSION_STOP
 
 ```
-SESSION_STATUS:PAUSED\n\x04
+Send: SESSION_PAUSE\x04   → Recv: SESSION_STATUS:PAUSED\n\x04
+Send: SESSION_RESUME\x04  → Recv: SESSION_STATUS:RUNNING\n\x04
+Send: SESSION_STOP\x04    → Recv: SESSION_STATUS:IDLE\n\x04
 ```
 
-**Effect:** Motors stop immediately, timer frozen, LED flashes yellow.
-
-### SESSION_RESUME
-
-Resume paused session.
-
-**Request:** `SESSION_RESUME\x04`
-
-**Response:**
-
-```
-SESSION_STATUS:RUNNING\n\x04
-```
-
-### SESSION_STOP
-
-Stop active session.
-
-**Request:** `SESSION_STOP\x04`
-
-**Response:**
-
-```
-SESSION_STATUS:IDLE\n\x04
-```
-
-**Effect:** Therapy stops, motors off, session cleared, allows profile changes.
+- `SESSION_PAUSE` errors: `ERROR:No active session`
+- `SESSION_RESUME` errors: `ERROR:No active session` · `ERROR:Session is not paused`
+- `SESSION_STOP` never errors — it is safe to send in any state (also performs an emergency motor stop).
+- All three forward the transition to SECONDARY when connected.
 
 ### SESSION_STATUS
 
-Get current session status and progress.
-
-**Request:** `SESSION_STATUS\x04`
-
-**Response (RUNNING):**
+The **only** command that exposes the true device state.
 
 ```
-SESSION_STATUS:RUNNING\nELAPSED:300\nTOTAL:7200\nPROGRESS:4\n\x04
+Send: SESSION_STATUS\x04
+Recv: SESSION_STATUS:RUNNING\nELAPSED:120\nTOTAL:7200\nPROGRESS:1\n\x04
 ```
 
-| Field          | Description                           |
-| -------------- | ------------------------------------- |
-| SESSION_STATUS | IDLE, RUNNING, or PAUSED              |
-| ELAPSED        | Seconds elapsed (excludes pause time) |
-| TOTAL          | Total session duration in seconds     |
-| PROGRESS       | Percentage (0-100)                    |
-
-> [!TIP]
-> Poll every 1-5 seconds for UI progress updates.
-
-## Parameter Commands
+- `SESSION_STATUS` is one of the full 11 state names (see [Session States](#session-states)).
+- `ELAPSED`/`TOTAL` in seconds, `PROGRESS` 0–100 (integer). All three are `0` whenever therapy is not actively running (including PAUSED).
+- Errors: none.
 
 ### PARAM_SET
 
-Set individual therapy parameter.
-
-**Request:** `PARAM_SET:ON:0.150\x04`
-
-**Response:**
+Sets a single profile parameter (in-memory; not persisted; no reboot).
 
 ```
-PARAM:ON\nVALUE:0.150\n\x04
+Send: PARAM_SET:FREQ:250\x04
+Recv: PARAM:FREQ\nVALUE:250\n\x04
 ```
 
-Use `PROFILE_CUSTOM` for multiple parameters, `PARAM_SET` for single changes.
+- Parameter name is case-insensitive; echoed back uppercased. Valid keys/ranges: see [Parameters](#parameters).
+- Errors: `ERROR:Cannot modify parameters during active session` · `ERROR:Parameter name and value required` · `ERROR:Profile manager not available` · `ERROR:Invalid parameter name or value out of range`
 
-## Calibration Commands
-
-### CALIBRATE_START
-
-Enter calibration mode.
-
-**Request:** `CALIBRATE_START\x04`
-
-**Response:**
+### CALIBRATE_START / CALIBRATE_BUZZ / CALIBRATE_STOP
 
 ```
-MODE:CALIBRATION\n\x04
+Send: CALIBRATE_START\x04              → Recv: MODE:CALIBRATION\n\x04
+Send: CALIBRATE_BUZZ:0:80:500\x04      → Recv: FINGER:0\nINTENSITY:80\nDURATION:500\n\x04
+Send: CALIBRATE_STOP\x04               → Recv: MODE:NORMAL\n\x04
 ```
 
-### CALIBRATE_BUZZ
+- `CALIBRATE_BUZZ:<finger>:<intensity>:<duration>` — finger 0–7, intensity 0–100, duration 50–2000 ms.
+- `CALIBRATE_START` errors: `ERROR:Cannot calibrate during active session`
+- `CALIBRATE_BUZZ` errors: `ERROR:Not in calibration mode` · `ERROR:Finger, intensity, and duration required` · `ERROR:Invalid finger index (0-7)` · `ERROR:Intensity out of range (0-100)` · `ERROR:Duration out of range (50-2000ms)`
+- `CALIBRATE_STOP` never errors; performs an emergency motor stop.
 
-Test individual finger motor.
+> [!CAUTION]
+> **Fingers 4–7 are a silent no-op (known defect).** Only fingers 0–3 (`MAX_ACTUATORS` = 4, the PRIMARY glove) actuate; the relay to SECONDARY is unimplemented, yet the firmware returns the same success response for fingers 4–7. Clients must not present fingers 4–7 as working.
 
-**Request:** `CALIBRATE_BUZZ:0:80:500\x04`
-
-**Parameters:**
-
-| Parameter | Range   | Description                  |
-| --------- | ------- | ---------------------------- |
-| Finger    | 0-7     | 0-3: PRIMARY, 4-7: SECONDARY |
-| Intensity | 0-100   | Percentage                   |
-| Duration  | 50-2000 | Milliseconds                 |
-
-**Finger Mapping:**
-
-| Index | Device    | Finger |
-| ----- | --------- | ------ |
-| 0     | PRIMARY   | Index  |
-| 1     | PRIMARY   | Middle |
-| 2     | PRIMARY   | Ring   |
-| 3     | PRIMARY   | Pinky  |
-| 4     | SECONDARY | Index  |
-| 5     | SECONDARY | Middle |
-| 6     | SECONDARY | Ring   |
-| 7     | SECONDARY | Pinky  |
-
-**Response:**
-
-```
-FINGER:0\nINTENSITY:80\nDURATION:500\n\x04
-```
-
-PRIMARY automatically relays commands for fingers 4-7 to SECONDARY.
-
-### CALIBRATE_STOP
-
-Exit calibration mode.
-
-**Request:** `CALIBRATE_STOP\x04`
-
-**Response:**
-
-```
-MODE:NORMAL\n\x04
-```
-
-## System Commands
+> [!WARNING]
+> `CALIBRATE_BUZZ` executes a **blocking** `delay(duration)` — the entire main loop (including BLE processing and PRIMARY↔SECONDARY sync) stalls for up to 2 s per buzz.
 
 ### HELP
 
-List available commands.
+Lists command names, one `COMMAND:<name>` line each.
 
-**Request:** `HELP\x04`
-
-**Response:**
-
-```
-COMMAND:INFO\nCOMMAND:BATTERY\n...\nCOMMAND:HELP\n\x04
-```
+> [!CAUTION]
+> **Never arrives (known defect).** The response (20 lines, ~394 bytes) exceeds the 255-byte TX cap and is silently dropped — the phone sees a timeout. Do not build command discovery on HELP.
 
 ### RESTART
 
-Reboot glove to menu mode.
-
-**Request:** `RESTART\x04`
-
-**Response:**
+Stops any session and reboots the device.
 
 ```
-STATUS:REBOOTING\n\x04
+Send: RESTART\x04
+Recv: STATUS:REBOOTING\n\x04
 ```
+
+- 100 ms after the response, the device resets; expect the BLE disconnect. Errors: none.
+
+### THERAPY_LED_OFF
+
+Query or set whether the status LED stays off during therapy. Persisted to flash; synced to SECONDARY.
+
+```
+Send: THERAPY_LED_OFF\x04         → Recv: THERAPY_LED_OFF:false\n\x04       (query)
+Send: THERAPY_LED_OFF:true\x04    → Recv: THERAPY_LED_OFF:true\n\x04        (set)
+```
+
+- Accepted set values: `true`/`false` (case-insensitive) or literal `1`/`0`.
+- Errors: `ERROR:Profile manager not available` · `ERROR:Invalid value. Use: true/false or 1/0`
+
+### DEBUG
+
+Query or set debug mode. Same value rules, persistence, SECONDARY sync (`DEBUG_SYNC`), and errors as `THERAPY_LED_OFF`; responds `DEBUG:<true|false>`.
+
+### TEST / STOP (debug, bare commands)
+
+`TEST\x04` / `STOP\x04` (also lowercase `test`/`stop`, exact match only) start/stop a hardware therapy test. Intercepted in `main.cpp::onBLEMessage()` **before** menu dispatch, on both PRIMARY and SECONDARY, with **no response sent**. Not intended for app use; slated for removal or debug-build gating.
+
+## Parameters
+
+Valid keys for `PROFILE_CUSTOM` and `PARAM_SET` (`ProfileManager::setParameter`, keys case-insensitive):
+
+| Key | Type | Valid Range / Values | Unit |
+| --- | --- | --- | --- |
+| `TYPE` | enum | `LRA`, `ERM` (case-insensitive) | — |
+| `FREQ` | int | 50–300 | Hz |
+| `ON` | float | 10–1000 | **ms** |
+| `OFF` | float | 10–1000 | **ms** |
+| `SESSION` | int | 1–240 | minutes |
+| `AMPMIN` | int | 0–100 | % |
+| `AMPMAX` | int | 0–100 | % |
+| `PATTERN` | enum | `rndp`, `sequential`, `mirrored` (case-insensitive; stored lowercase) | — |
+| `MIRROR` | int | `0` = off, any non-zero = on | — |
+| `JITTER` | float | 0–100 | % |
+| `FINGERS` | int | 1–4 | count |
 
 > [!NOTE]
-> BLE connection will drop after this command.
+> `AMPMIN`/`AMPMAX` are validated independently — the firmware does not reject `AMPMIN > AMPMAX`. `MIRROR` accepts any integer (no boolean validation).
 
-## Parameter Reference
+> [!WARNING]
+> **`FINGERS` is accepted but not applied (known defect).** It sets how many fingers per hand the pattern drives, and it validates and stores correctly — but `SESSION_START` passes a hardcoded `4` to the therapy engine and never reads the profile's value (`handleSessionStart`, `src/menu_controller.cpp`). Until fixed, sessions always run 4 fingers regardless of `FINGERS`.
 
-### Therapy Parameters
+## Built-in Profiles
 
-| Shorthand | Description     | Range       | Unit    |
-| --------- | --------------- | ----------- | ------- |
-| TYPE      | Actuator type   | LRA, ERM    | -       |
-| FREQ      | Frequency       | 50-300      | Hz      |
-| ON        | Time ON         | 0.010-1.000 | seconds |
-| OFF       | Time OFF        | 0.010-1.000 | seconds |
-| SESSION   | Duration        | 1-240       | minutes |
-| AMPMIN    | Min amplitude   | 0-100       | %       |
-| AMPMAX    | Max amplitude   | 0-100       | %       |
-| PATTERN   | Pattern type    | RNDP, SEQ   | -       |
-| MIRROR    | Mirror patterns | 0, 1        | boolean |
-| JITTER    | Timing jitter   | 0-100       | %       |
+| ID | Name | Description | FREQ | ON/OFF (ms) | JITTER | AMP | SESSION | PATTERN | MIRROR |
+| -- | ---- | ----------- | ---- | ----------- | ------ | --- | ------- | ------- | ------ |
+| 1 | `regular_vcr` | Regular vCR — non-mirrored, no jitter (default) | 250 | 100/67 | 0% | 100–100 | 120 min | rndp | no |
+| 2 | `noisy_vcr` | Noisy vCR — mirrored, 23.5% jitter | 250 | 100/67 | 23.5% | 100–100 | 120 min | rndp | yes |
+| 3 | `hybrid_vcr` | Hybrid vCR — non-mirrored, 23.5% jitter | 250 | 100/67 | 23.5% | 100–100 | 120 min | rndp | no |
+| 4 | `custom_vcr` | Custom vCR — variable amplitude & frequency randomization (210–260 Hz) | 250 | 100/67 | 23.5% | 70–100 | 120 min | rndp | no |
+| 5 | `gentle` | Gentle — lower amplitude (v2) | 250 | 80/87 | 15% | 30–70 | 60 min | sequential | yes |
+| 6 | `quick_test` | Quick test — 5 minutes (v2) | 250 | 100/67 | 23.5% | 50–100 | 5 min | rndp | yes |
 
-## Command Timing
+Settings persist to LittleFS as binary `/settings.bin` (magic `0xBB`) — not JSON.
 
-| Command        | Response Time | Notes                      |
-| -------------- | ------------- | -------------------------- |
-| PING           | <50ms         | Instant                    |
-| INFO           | 100-1100ms    | Includes SECONDARY query   |
-| BATTERY        | 100-1100ms    | Queries both gloves        |
-| PROFILE_LIST   | <50ms         | Cached                     |
-| PROFILE_LOAD   | 50-250ms      | Includes SECONDARY sync    |
-| SESSION_START  | 100-500ms     | Battery checks + handshake |
-| CALIBRATE_BUZZ | 50-2050ms     | Depends on duration        |
+## Session States
 
-> [!TIP]
-> Wait 100ms between commands. Maximum rate: 10 commands/second.
+`SESSION_STATUS` returns the raw state-machine name — all 11 values are reachable over BLE:
 
-## Error Codes
+| State | Meaning for the app |
+| --- | --- |
+| `IDLE` | No session; ready to start |
+| `CONNECTING` | Glove-to-glove link establishing |
+| `READY` | Connected, session not started |
+| `RUNNING` | Therapy active |
+| `PAUSED` | Therapy paused |
+| `STOPPING` | Transitional — wait for `IDLE` |
+| `ERROR` | Fault; session terminated |
+| `LOW_BATTERY` | Session still running with battery warning (recovers to `RUNNING` on `BATTERY_OK`) |
+| `CRITICAL_BATTERY` | Emergency stop — terminal until recovery |
+| `CONNECTION_LOST` | SECONDARY glove link lost (authoritative signal for "second glove disconnected") |
+| `PHONE_DISCONNECTED` | Phone link lost (visible if it reconnects and polls) |
 
-| Error                        | Cause                         | Resolution           |
-| ---------------------------- | ----------------------------- | -------------------- |
-| Unknown command              | Invalid command name          | Check HELP           |
-| Invalid profile ID           | Profile ID not 1-3            | Use PROFILE_LIST     |
-| SECONDARY not connected      | No SECONDARY paired           | Connect SECONDARY    |
-| Battery too low              | Voltage <3.3V                 | Charge gloves        |
-| No active session            | Session not running           | Start session first  |
-| Cannot modify during session | Profile change during therapy | Stop session first   |
-| Invalid parameter name       | Unknown parameter             | Check PROFILE_GET    |
-| Value out of range           | Invalid value                 | See parameter ranges |
-| Not in calibration mode      | Calibration not active        | Send CALIBRATE_START |
+> [!WARNING]
+> `INFO`'s `STATUS` field collapses everything outside `RUNNING`/`PAUSED`/`READY` to `IDLE`. Clients must poll `SESSION_STATUS` to observe error, battery, and connection states — and must handle all 11 strings (an unknown-state fallback to IDLE causes false "session ended" behavior).
 
-## Internal Messages
+## Error Strings
 
-During therapy, internal messages may appear in BLE stream. Filter by prefix:
+Canonical list — clients mapping errors to user-facing messages must match against these exact strings:
 
-| Prefix          | Description         | Action |
-| --------------- | ------------------- | ------ |
-| `SYNC:`         | Sync commands       | Ignore |
-| `BUZZ:`         | Motor activation    | Ignore |
-| `PARAM_UPDATE:` | Parameter broadcast | Ignore |
-| `SEED:`         | Random seed         | Ignore |
-| `GET_BATTERY`   | Battery query       | Ignore |
+| Error string | Emitted by |
+| --- | --- |
+| `Invalid command format` | parser (empty/unparseable command) |
+| `Unknown command: <CMD>` | dispatcher |
+| `Profile manager not available` | PROFILE_*, PARAM_SET, THERAPY_LED_OFF, DEBUG |
+| `Profile ID required` | PROFILE_LOAD |
+| `Invalid profile ID` | PROFILE_LOAD |
+| `No profile loaded` | PROFILE_GET |
+| `Cannot modify parameters during active session` | PROFILE_CUSTOM, PARAM_SET |
+| `Invalid parameter format (KEY:VALUE pairs required)` | PROFILE_CUSTOM |
+| `Invalid parameter: <KEY>` | PROFILE_CUSTOM |
+| `Parameter name and value required` | PARAM_SET |
+| `Invalid parameter name or value out of range` | PARAM_SET |
+| `Therapy engine not available` | SESSION_START |
+| `Session already active` | SESSION_START |
+| `Battery too low` | SESSION_START |
+| `No active session` | SESSION_PAUSE, SESSION_RESUME |
+| `Session is not paused` | SESSION_RESUME |
+| `Cannot calibrate during active session` | CALIBRATE_START |
+| `Not in calibration mode` | CALIBRATE_BUZZ |
+| `Finger, intensity, and duration required` | CALIBRATE_BUZZ |
+| `Invalid finger index (0-7)` | CALIBRATE_BUZZ |
+| `Intensity out of range (0-100)` | CALIBRATE_BUZZ |
+| `Duration out of range (50-2000ms)` | CALIBRATE_BUZZ |
+| `Invalid value. Use: true/false or 1/0` | THERAPY_LED_OFF, DEBUG |
 
-**Filtering Rule:** If message lacks `\x04` terminator, ignore it.
+## Known Defects
 
-## Related Documentation
+Tracked in the 2026-07-06 gap analysis; each is documented at its command above. Summary:
 
-- [Architecture](Architecture) - System design
-- [Synchronization Protocol](Synchronization-Protocol) - BUZZ and SYNC commands
-- [System Concepts](System-Concepts) - vCR therapy overview
-- [Quick Start](Quick-Start) - First-time setup
+| # | Defect | Effect |
+| --- | --- | --- |
+| 1 | `PING` intercepted by internal-message filter | No response ever; connectivity checks must use `SESSION_STATUS`/`BATTERY` |
+| 2 | Responses ≥ 255 bytes silently dropped (`HELP` affected) | Phone sees timeout; no chunking exists |
+| 3 | `CALIBRATE_BUZZ` fingers 4–7 not relayed to SECONDARY | False success; no vibration on second glove |
+| 4 | `PROFILE_LOAD` has no active-session guard | Mid-session command stops therapy and reboots |
+| 5 | No unsolicited notifications | All state changes require polling `SESSION_STATUS` |
+| 6 | RX-buffer overflow silently discards the command | Oversized commands (> 255 bytes) time out with no error |
+| 7 | `CALIBRATE_BUZZ` blocks the main loop up to 2 s | BLE + glove sync stall during the buzz |
+| 8 | No BLE authentication; bare `TEST`/`STOP` reachable | Any phone in range can control the device |
+| 9 | `FINGERS` parameter stored but never applied | `SESSION_START` hardcodes 4 fingers; the setting has no effect |
+
+## Serial Console
+
+USB serial (115200 baud, `\n`-terminated) accepts a **serial-only** management set handled before BLE dispatch (`main.cpp::handleSerialCommand`):
+
+`SET_ROLE:PRIMARY|SECONDARY` (persists role + reboots; accepted at any time — only the pre-configuration boot window restricts input to this command) · `GET_ROLE` · `GET_VER` · `SET_PROFILE:REGULAR|NOISY|HYBRID|GENTLE` (persists + reboots) · `GET_PROFILE` · `LATENCY_ON` / `LATENCY_ON_VERBOSE` / `LATENCY_OFF` / `GET_LATENCY` / `RESET_LATENCY` · `GET_CLOCK_SYNC` / `GET_SYNC_STATS` / `RESET_CLOCK_SYNC` · `FACTORY_RESET` (deletes `/settings.bin`, reboots) · `REBOOT`
+
+Any serial input not matching those falls through to the same handler as BLE messages — so the full command set above is also usable over serial on a PRIMARY device. Serial-only command output is human-readable log text, not the `KEY:VALUE\x04` wire format.

@@ -15,7 +15,7 @@ Technical documentation for the BlueBuzzah v2 bilateral haptic therapy gloves im
 
 ### Communication Protocols
 
-- [BLE Protocol](BLE-Protocol) - 18 BLE commands via Nordic UART Service
+- [BLE Protocol](BLE-Protocol) - 22 BLE commands via Nordic UART Service — formal protocol source of truth
 - [Synchronization Protocol](Synchronization-Protocol) - PING/PONG latency compensation and bilateral sync
 - Latency Metrics - Runtime measurement and diagnostics _(coming soon)_
 
