@@ -2,7 +2,7 @@
 
 **This page is the formal source of truth for the BlueBuzzah phone↔firmware BLE protocol.**
 
-Every command syntax, response format, parameter range, and error string below is verified against the firmware implementation (`src/menu_controller.cpp`, `src/ble_manager.cpp`, `src/profile_manager.cpp` @ firmware v2.0.0, verified 2026-07-06). Where the implementation has a known defect, it is documented inline rather than papered over — the protocol describes what the firmware *does*, not what it was meant to do.
+Every command syntax, response format, parameter range, and error string below is verified against the firmware implementation (`src/menu_controller.cpp`, `src/ble_manager.cpp`, `src/profile_manager.cpp` @ firmware v2.0.0, verified 2026-07-13 against `fix/phone-integration-gaps`). Where the implementation has a known defect, it is documented inline rather than papered over — the protocol describes what the firmware *does*, not what it was meant to do.
 
 > [!IMPORTANT]
 > **Contract change policy:** any firmware change to a command, response, error string, or parameter range MUST update this page in the same PR — and the BuzzahBuddy app's `MockBluetoothService` must be updated to match byte-for-byte. The mock is the app's de-facto firmware; divergence here is how integration defects happen.
@@ -40,7 +40,7 @@ flowchart LR
 ```
 
 > [!NOTE]
-> Connect **only to PRIMARY**. Both roles advertise/carry the name `BlueBuzzah` (`BLE_NAME`, `config.h`), but SECONDARY never advertises for phones — it runs as a BLE central and connects to PRIMARY itself. PRIMARY accepts 2 peripheral connections (phone + SECONDARY) and distinguishes them by an `IDENTIFY:SECONDARY` handshake within 1000&nbsp;ms of connect; an unidentified connection defaults to PHONE. A phone app may optionally send `IDENTIFY:PHONE` immediately after connecting to skip the 1000&nbsp;ms wait (handled explicitly, no response sent).
+> Connect **only to PRIMARY**. Both roles advertise/carry the name `BlueBuzzah` (`BLE_NAME`, `config.h`), but SECONDARY never advertises for phones — it runs as a BLE central and connects to PRIMARY itself. PRIMARY accepts 2 peripheral connections (phone + SECONDARY) and distinguishes them by an `IDENTIFY:SECONDARY` handshake within 1000&nbsp;ms of connect; an unidentified connection defaults to PHONE. A phone app may optionally send `IDENTIFY:PHONE` immediately after connecting to skip the 1000&nbsp;ms wait (handled explicitly, no response sent). The reference app (BuzzahBuddy) sends `IDENTIFY:PHONE` on every connect.
 
 ### Link Parameters
 
@@ -64,7 +64,7 @@ Parsing rules (from `MenuController::parseCommand`):
 - **Only `\x04` (EOT) terminates a message over BLE** — the firmware buffers incoming bytes until it sees EOT. `\r` bytes are stripped as received; `\n` is stored verbatim and is **not** a wire-level terminator (a client sending `\n` without `\x04` will hang the command until buffer overflow). Once a complete message is received, the parser additionally treats `\n`/`\r` as end-of-command when tokenizing.
 - Command and arguments are split on `:` (colon). Colons cannot appear inside argument values.
 - The command token is case-insensitive (uppercased by firmware); **argument values are not**, with these exceptions matched case-insensitively: booleans (`true`/`false` where noted), `TYPE` values (`LRA`/`ERM`), and `PATTERN` values (lowercased on store).
-- Limits: command ≤ 31 chars; ≤ 16 arguments of ≤ 63 chars each; whole message ≤ 255 bytes (256-byte RX buffer). **On RX-buffer overflow the entire message is silently discarded** — no error is returned; the app-side command will simply time out.
+- Limits: command ≤ 31 chars; ≤ 16 arguments of ≤ 63 chars each; whole message ≤ 511 bytes (512-byte RX buffer, `MESSAGE_BUFFER_SIZE`/`RX_BUFFER_SIZE`, `config.h`). **On RX-buffer overflow the entire message is silently discarded** — no error is returned; the app-side command will simply time out.
 
 ### Responses (Glove → App)
 
@@ -76,8 +76,8 @@ KEY1:VALUE1\nKEY2:VALUE2\n\x04
 - Errors: single line `ERROR:<description>` followed by `\x04`. See [Error Strings](#error-strings).
 - Booleans are emitted as lowercase `true`/`false`. Floats use fixed decimals as specified per command.
 
-> [!WARNING]
-> **TX size limit — responses ≥ 255 bytes are silently dropped.** `BLEManager::enqueueTx` rejects any message ≥ `MESSAGE_BUFFER_SIZE − 1` (255 bytes) and the menu layer ignores the failure. `HELP` (~394 bytes) is affected today; `PROFILE_LIST` would be if profile names grow. There is **no chunking** — a dropped response looks like a timeout to the app.
+> [!NOTE]
+> **TX size limit — 511 bytes, chunked over notifications.** `BLEManager::enqueueTx` rejects any message ≥ `MESSAGE_BUFFER_SIZE − 1` (511 bytes, `config.h`) and the menu layer ignores the failure — a response that size is silently dropped. Everything under that limit is queued and sent as one or more BLE notification packets: each `notify()` call carries at most `BLE_CHUNK_SIZE` (100 bytes, fits the 200-byte ATT MTU), so a response longer than 100 bytes — `HELP` (~400 bytes) is the common case — arrives as **multiple notification packets on the RX characteristic**. Clients **MUST concatenate incoming notification payloads and wait for the trailing `\x04` (EOT)** before parsing; treating each notification as a complete response will truncate multi-packet replies.
 
 > [!NOTE]
 > **There are no unsolicited firmware→phone messages.** Battery warnings, session completion, secondary-glove loss, and error states are only observable by polling — and only `SESSION_STATUS` exposes the full state (see [Session States](#session-states)). Every response is a direct reply to a phone command.
@@ -86,16 +86,16 @@ KEY1:VALUE1\nKEY2:VALUE2\n\x04
 
 | Category             | Commands                                                                   | Count  |
 | -------------------- | -------------------------------------------------------------------------- | ------ |
-| Device Information   | INFO, BATTERY, PING ⚠                                                      | 3      |
-| Therapy Profiles     | PROFILE_LIST, PROFILE_LOAD ⚠, PROFILE_GET, PROFILE_CUSTOM                  | 4      |
+| Device Information   | INFO, BATTERY, PING                                                        | 3      |
+| Therapy Profiles     | PROFILE_LIST, PROFILE_LOAD, PROFILE_GET, PROFILE_CUSTOM                    | 4      |
 | Session Control      | SESSION_START, SESSION_PAUSE, SESSION_RESUME, SESSION_STOP, SESSION_STATUS | 5      |
 | Parameter Adjustment | PARAM_SET                                                                  | 1      |
-| Calibration          | CALIBRATE_START, CALIBRATE_BUZZ ⚠, CALIBRATE_STOP                          | 3      |
-| System               | HELP ⚠, RESTART, THERAPY_LED_OFF, DEBUG                                    | 4      |
+| Calibration          | CALIBRATE_START, CALIBRATE_BUZZ, CALIBRATE_STOP                            | 3      |
+| System               | HELP, RESTART, THERAPY_LED_OFF, DEBUG                                      | 4      |
 | Debug (undocumented before v2 spec) | TEST, STOP                                                  | 2      |
 | **Total**            |                                                                            | **22** |
 
-⚠ = has a known defect; see the command's entry and [Known Defects](#known-defects).
+See [Known Defects](#known-defects) for the remaining open issues (none currently affect a specific command's request/response shape).
 
 ## Command Reference
 
@@ -105,9 +105,12 @@ Device identity, battery, and coarse status. No arguments.
 
 ```
 Send: INFO\x04
-Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:2.0.0\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
+Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:2.0.0\nMOTORS:4\nPROFILE:1:regular_vcr\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
 ```
 
+- `MOTORS:<n>` — actuator count for this board (`MAX_ACTUATORS`, `board_config.h`): `4` on BlueBuzzah, `5` on PentaBuzzer. Lets the app detect board type without a separate query.
+- `PROFILE:<id>:<name>` — the currently loaded profile's 1-based ID and name (`ProfileManager::getCurrentProfileId()`/`getCurrentProfileName()`), e.g. `PROFILE:1:regular_vcr`. Only emitted when the profile manager is available (effectively always).
+- Both lines immediately follow `FW` and precede the battery keys, on every response path (including the deferred-SECONDARY-query path below).
 - `BATP`/`BATS`: PRIMARY/SECONDARY battery voltage, `%.2f`. When SECONDARY is connected, the firmware defers the response while it queries SECONDARY (internal `GET_BATTERY`, 1000 ms timeout); on timeout or no SECONDARY, `BATS` is `0.00`. A concurrent INFO/BATTERY while a query is pending returns `BATS:0.00` immediately.
 - `STATUS` is a **collapsed 4-value approximation**: `IDLE`/`RUNNING`/`PAUSED`/`READY` only. Error/battery/connection states are invisible here — poll `SESSION_STATUS` for the true state.
 - Errors: none (always succeeds).
@@ -123,8 +126,16 @@ Recv: BATP:3.72\nBATS:3.68\n\x04
 
 ### PING
 
-> [!CAUTION]
-> **Unreachable over BLE (known defect).** `PING` is also an internal PRIMARY↔SECONDARY sync message, and the internal-message prefix filter runs before command dispatch — a phone `PING\x04` is silently swallowed with **no response**. Do not use PING for connectivity checks; poll `SESSION_STATUS` or `BATTERY` instead. If fixed, the response would be `PONG:\n\x04` (note the trailing colon).
+Connectivity check. No arguments.
+
+```
+Send: PING\x04
+Recv: PONG:\n\x04
+```
+
+- `PING` is also an internal PRIMARY↔SECONDARY sync message, and the internal-message prefix filter still runs before command dispatch on that channel — but a connection identified as PHONE (see [Connection Model](#connection-model)) always bypasses the filter, so a phone-originated `PING\x04` reaches `handlePing()` and gets a response. Suitable for connectivity/health checks.
+- `PONG` is emitted with an empty value (`PONG:` with nothing after the colon, per the `KEY:VALUE\n` format).
+- Errors: none (always succeeds for an identified PHONE connection).
 
 ### PROFILE_LIST
 
@@ -148,10 +159,8 @@ Recv: STATUS:REBOOTING\nPROFILE:noisy_vcr\n\x04
 ```
 
 - After the response the firmware waits 100 ms and issues a system reset. The BLE connection drops; the app should expect the disconnect and reconnect (~3 s).
-- Errors: `ERROR:Profile ID required` · `ERROR:Profile manager not available` · `ERROR:Invalid profile ID`
-
-> [!WARNING]
-> **No active-session guard (known defect).** Unlike `PROFILE_CUSTOM`/`PARAM_SET`/`CALIBRATE_START`, `PROFILE_LOAD` does not reject during a running session — it stops therapy and reboots immediately. Clients must guard against sending it mid-session until the firmware adds the guard.
+- Rejected while a session is active — `RUNNING`, `PAUSED`, or `LOW_BATTERY` (`isActiveState()`, matching [Session States](#session-states)). The session must be stopped first.
+- Errors: `ERROR:Profile ID required` · `ERROR:Profile manager not available` · `ERROR:Invalid profile ID` · `ERROR:Session must be stopped before loading a profile`
 
 ### PROFILE_GET
 
@@ -236,23 +245,20 @@ Send: CALIBRATE_BUZZ:0:80:500\x04      → Recv: FINGER:0\nINTENSITY:80\nDURATIO
 Send: CALIBRATE_STOP\x04               → Recv: MODE:NORMAL\n\x04
 ```
 
-- `CALIBRATE_BUZZ:<finger>:<intensity>:<duration>` — finger 0–7, intensity 0–100, duration 50–2000 ms.
+- `CALIBRATE_BUZZ:<finger>:<intensity>:<duration>` — finger range is **board-dependent**: `0..(2*MOTORS-1)` where `MOTORS` is the `INFO`/`MAX_ACTUATORS` value for the connected (PRIMARY) glove — `0-7` on BlueBuzzah (4 motors/glove), `0-9` on PentaBuzzer (5 motors/glove). Intensity 0–100, duration 50–2000 ms.
+- Firmware finger map (`config.h`): `0`=Index, `1`=Middle, `2`=Ring, `3`=Pinky, `4`=Thumb (Thumb only exists on 5-motor boards). Indices `0..MOTORS-1` are the PRIMARY glove; `MOTORS..2*MOTORS-1` map to the same fingers on the SECONDARY glove (i.e. finger index `MOTORS` = SECONDARY's Index, etc.).
+- Fingers `< MOTORS` buzz the local (PRIMARY) glove directly. Fingers `>= MOTORS` are relayed to SECONDARY as an internal `CALIB_BUZZ:<localFinger>:<intensity>:<duration>` message (`localFinger = finger - MOTORS`), which SECONDARY executes the same way. This requires a connected SECONDARY; if none is connected, the command errors instead of silently no-op'ing.
+- **Non-blocking**: the buzz is a `millis()`-based one-shot (`MenuController::calibrationBuzz` / `updateCalibrationBuzz`, polled once per `loop()`). The response is sent **immediately**, before the buzz duration elapses — the main loop (including BLE processing and PRIMARY↔SECONDARY sync) is never stalled.
 - `CALIBRATE_START` errors: `ERROR:Cannot calibrate during active session`
-- `CALIBRATE_BUZZ` errors: `ERROR:Not in calibration mode` · `ERROR:Finger, intensity, and duration required` · `ERROR:Invalid finger index (0-7)` · `ERROR:Intensity out of range (0-100)` · `ERROR:Duration out of range (50-2000ms)`
-- `CALIBRATE_STOP` never errors; performs an emergency motor stop.
-
-> [!CAUTION]
-> **Fingers 4–7 are a silent no-op (known defect).** Only fingers 0–3 (`MAX_ACTUATORS` = 4, the PRIMARY glove) actuate; the relay to SECONDARY is unimplemented, yet the firmware returns the same success response for fingers 4–7. Clients must not present fingers 4–7 as working.
-
-> [!WARNING]
-> `CALIBRATE_BUZZ` executes a **blocking** `delay(duration)` — the entire main loop (including BLE processing and PRIMARY↔SECONDARY sync) stalls for up to 2 s per buzz.
+- `CALIBRATE_BUZZ` errors: `ERROR:Not in calibration mode` · `ERROR:Finger, intensity, and duration required` · `ERROR:Invalid finger index (0-N)` (N = `2*MOTORS-1` for the connected board) · `ERROR:Intensity out of range (0-100)` · `ERROR:Duration out of range (50-2000ms)` · `ERROR:Secondary glove not connected` (finger `>= MOTORS` with no SECONDARY connected)
+- `CALIBRATE_STOP` never errors; performs an emergency motor stop and cancels any pending one-shot buzz.
 
 ### HELP
 
 Lists command names, one `COMMAND:<name>` line each.
 
-> [!CAUTION]
-> **Never arrives (known defect).** The response (20 lines, ~394 bytes) exceeds the 255-byte TX cap and is silently dropped — the phone sees a timeout. Do not build command discovery on HELP.
+- The response (20 lines, ~400 bytes) fits under the 511-byte TX cap but exceeds a single BLE notification (`BLE_CHUNK_SIZE` = 100 bytes) — it arrives as **multiple notification packets**. Clients must reassemble notifications until `\x04` (EOT); see [Responses](#responses-glove--app).
+- Errors: none.
 
 ### RESTART
 
@@ -341,7 +347,9 @@ Settings persist to LittleFS as binary `/settings.bin` (magic `0xBB`) — not JS
 | `PHONE_DISCONNECTED` | Phone link lost (visible if it reconnects and polls) |
 
 > [!WARNING]
-> `INFO`'s `STATUS` field collapses everything outside `RUNNING`/`PAUSED`/`READY` to `IDLE`. Clients must poll `SESSION_STATUS` to observe error, battery, and connection states — and must handle all 11 strings (an unknown-state fallback to IDLE causes false "session ended" behavior).
+> `INFO`'s `STATUS` field collapses everything outside `RUNNING`/`PAUSED`/`READY` to `IDLE`. Clients must poll `SESSION_STATUS` to observe error, battery, and connection states.
+>
+> Treat this set of 11 states as **open, not closed** — new states may be added in future firmware. Clients must parse any string not in this table as an `UNKNOWN` state, distinct from `IDLE`. Falling back to `IDLE` for an unrecognized state causes false "session ended" behavior.
 
 ## Error Strings
 
@@ -354,6 +362,7 @@ Canonical list — clients mapping errors to user-facing messages must match aga
 | `Profile manager not available` | PROFILE_*, PARAM_SET, THERAPY_LED_OFF, DEBUG |
 | `Profile ID required` | PROFILE_LOAD |
 | `Invalid profile ID` | PROFILE_LOAD |
+| `Session must be stopped before loading a profile` | PROFILE_LOAD |
 | `No profile loaded` | PROFILE_GET |
 | `Cannot modify parameters during active session` | PROFILE_CUSTOM, PARAM_SET |
 | `Invalid parameter format (KEY:VALUE pairs required)` | PROFILE_CUSTOM |
@@ -368,26 +377,22 @@ Canonical list — clients mapping errors to user-facing messages must match aga
 | `Cannot calibrate during active session` | CALIBRATE_START |
 | `Not in calibration mode` | CALIBRATE_BUZZ |
 | `Finger, intensity, and duration required` | CALIBRATE_BUZZ |
-| `Invalid finger index (0-7)` | CALIBRATE_BUZZ |
+| `Invalid finger index (0-N)` (N = `2*MOTORS-1` for the board) | CALIBRATE_BUZZ |
 | `Intensity out of range (0-100)` | CALIBRATE_BUZZ |
 | `Duration out of range (50-2000ms)` | CALIBRATE_BUZZ |
+| `Secondary glove not connected` | CALIBRATE_BUZZ |
 | `Invalid value. Use: true/false or 1/0` | THERAPY_LED_OFF, DEBUG |
 
 ## Known Defects
 
-Tracked in the 2026-07-06 gap analysis; each is documented at its command above. Summary:
+Tracked in the 2026-07-06 gap analysis; each is documented at its command above. Fixed as of `fix/phone-integration-gaps` (2026-07-13): phone `PING` dispatch, `HELP`/large-response delivery (via chunked notifications), `CALIBRATE_BUZZ` SECONDARY-finger relay, `PROFILE_LOAD` active-session guard, and `CALIBRATE_BUZZ` main-loop blocking. Remaining:
 
 | # | Defect | Effect |
 | --- | --- | --- |
-| 1 | `PING` intercepted by internal-message filter | No response ever; connectivity checks must use `SESSION_STATUS`/`BATTERY` |
-| 2 | Responses ≥ 255 bytes silently dropped (`HELP` affected) | Phone sees timeout; no chunking exists |
-| 3 | `CALIBRATE_BUZZ` fingers 4–7 not relayed to SECONDARY | False success; no vibration on second glove |
-| 4 | `PROFILE_LOAD` has no active-session guard | Mid-session command stops therapy and reboots |
-| 5 | No unsolicited notifications | All state changes require polling `SESSION_STATUS` |
-| 6 | RX-buffer overflow silently discards the command | Oversized commands (> 255 bytes) time out with no error |
-| 7 | `CALIBRATE_BUZZ` blocks the main loop up to 2 s | BLE + glove sync stall during the buzz |
-| 8 | No BLE authentication; bare `TEST`/`STOP` reachable | Any phone in range can control the device |
-| 9 | `FINGERS` parameter stored but never applied | `SESSION_START` hardcodes 4 fingers; the setting has no effect |
+| 1 | No unsolicited notifications | All state changes require polling `SESSION_STATUS` |
+| 2 | RX-buffer overflow silently discards the command | Oversized commands (> 511 bytes) time out with no error |
+| 3 | No BLE authentication; bare `TEST`/`STOP` reachable | Any phone in range can control the device |
+| 4 | `FINGERS` parameter stored but never applied | `SESSION_START` hardcodes 4 fingers; the setting has no effect |
 
 ## Serial Console
 
