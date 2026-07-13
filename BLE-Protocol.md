@@ -40,7 +40,7 @@ flowchart LR
 ```
 
 > [!NOTE]
-> Connect **only to PRIMARY**. Both roles advertise/carry the name `BlueBuzzah` (`BLE_NAME`, `config.h`), but SECONDARY never advertises for phones — it runs as a BLE central and connects to PRIMARY itself. PRIMARY accepts 2 peripheral connections (phone + SECONDARY) and distinguishes them by an `IDENTIFY:SECONDARY` handshake within 1000&nbsp;ms of connect; an unidentified connection defaults to PHONE. A phone app may optionally send `IDENTIFY:PHONE` immediately after connecting to skip the 1000&nbsp;ms wait (handled explicitly, no response sent). The reference app (BuzzahBuddy) sends `IDENTIFY:PHONE` on every connect.
+> Connect **only to PRIMARY**. Both roles advertise/carry the name `BlueBuzzah` (`BLE_NAME`, `config.h`), but SECONDARY never advertises for phones — it runs as a BLE central and connects to PRIMARY itself. PRIMARY accepts 2 peripheral connections (phone + SECONDARY) and distinguishes them by an `IDENTIFY:SECONDARY` handshake within 1000&nbsp;ms of connect; an unidentified connection defaults to PHONE. A phone app may optionally send `IDENTIFY:PHONE` immediately after connecting to skip the 1000&nbsp;ms wait (handled explicitly, no response sent). An `IDENTIFY:*` message arriving after the connection is already classified is consumed silently — it never produces an `ERROR` reply. The reference app (BuzzahBuddy) sends `IDENTIFY:PHONE` on every connect.
 
 ### Link Parameters
 
