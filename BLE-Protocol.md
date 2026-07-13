@@ -307,13 +307,13 @@ Valid keys for `PROFILE_CUSTOM` and `PARAM_SET` (`ProfileManager::setParameter`,
 | `PATTERN` | enum | `rndp`, `sequential`, `mirrored` (case-insensitive; stored lowercase) | — |
 | `MIRROR` | int | `0` = off, any non-zero = on | — |
 | `JITTER` | float | 0–100 | % |
-| `FINGERS` | int | 1–4 | count |
+| `FINGERS` | int | 1–MOTORS (board-dependent; `ProfileManager::setParameter`, `src/profile_manager.cpp`) | count |
 
 > [!NOTE]
 > `AMPMIN`/`AMPMAX` are validated independently — the firmware does not reject `AMPMIN > AMPMAX`. `MIRROR` accepts any integer (no boolean validation).
 
-> [!WARNING]
-> **`FINGERS` is accepted but not applied (known defect).** It sets how many fingers per hand the pattern drives, and it validates and stores correctly — but `SESSION_START` passes a hardcoded `4` to the therapy engine and never reads the profile's value (`handleSessionStart`, `src/menu_controller.cpp`). Until fixed, sessions always run 4 fingers regardless of `FINGERS`.
+> [!NOTE]
+> **`FINGERS` is applied at `SESSION_START`.** It sets how many fingers per hand the pattern drives; valid range is `1..MOTORS` for the connected board (validated in `ProfileManager::setParameter`). `MenuController::handleSessionStart` initializes `numFingers = MAX_ACTUATORS` and, when a profile is loaded, overrides it with `profile->numFingers`. If no profile value is set (or no profile is loaded), the session drives all `MOTORS` fingers.
 
 ## Built-in Profiles
 
@@ -392,7 +392,6 @@ Tracked in the 2026-07-06 gap analysis; each is documented at its command above.
 | 1 | No unsolicited notifications | All state changes require polling `SESSION_STATUS` |
 | 2 | RX-buffer overflow silently discards the command | Oversized commands (> 511 bytes) time out with no error |
 | 3 | No BLE authentication; bare `TEST`/`STOP` reachable | Any phone in range can control the device |
-| 4 | `FINGERS` parameter stored but never applied | `SESSION_START` hardcodes 4 fingers; the setting has no effect |
 
 ## Serial Console
 
