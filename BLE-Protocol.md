@@ -111,7 +111,7 @@ Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:2.0.0\nMOTORS:4\nPROFILE:1:regular_vcr\n
 - `MOTORS:<n>` — actuator count for this board (`MAX_ACTUATORS`, `board_config.h`): `4` on BlueBuzzah, `5` on PentaBuzzer. Lets the app detect board type without a separate query.
 - `PROFILE:<id>:<name>` — the currently loaded profile's 1-based ID and name (`ProfileManager::getCurrentProfileId()`/`getCurrentProfileName()`), e.g. `PROFILE:1:regular_vcr`. Only emitted when the profile manager is available (effectively always).
 - Both lines immediately follow `FW` and precede the battery keys, on every response path (including the deferred-SECONDARY-query path below).
-- `BATP`/`BATS`: PRIMARY/SECONDARY battery voltage, `%.2f`. When SECONDARY is connected, the firmware defers the response while it queries SECONDARY (internal `GET_BATTERY`, 1000 ms timeout); on timeout or no SECONDARY, `BATS` is `0.00`. A concurrent INFO/BATTERY while a query is pending returns `BATS:0.00` immediately.
+- `BATP`/`BATS`: PRIMARY/SECONDARY battery voltage, `%.2f`. When SECONDARY is connected, the firmware defers the response while it queries SECONDARY (internal `GET_BATTERY`, 1000 ms timeout); on timeout or no SECONDARY, `BATS` is `0.00`. A concurrent INFO/BATTERY while a query is pending returns `BATS:0.00` immediately. `0.00` is the in-band "no reading" sentinel for both keys (`BATP:0.00` means the local measurement failed, not a dead pack — a real LiPo never reads 0 V); apps must treat `≤ 0` as "unknown".
 - `STATUS` is a **collapsed 4-value approximation**: `IDLE`/`RUNNING`/`PAUSED`/`READY` only. Error/battery/connection states are invisible here — poll `SESSION_STATUS` for the true state.
 - Errors: none (always succeeds).
 
