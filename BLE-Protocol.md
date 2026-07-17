@@ -105,12 +105,13 @@ Device identity, battery, and coarse status. No arguments.
 
 ```
 Send: INFO\x04
-Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:2.0.0\nMOTORS:4\nPROFILE:1:regular_vcr\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
+Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:2.0.0\nHW:v2\nMOTORS:4\nPROFILE:1:regular_vcr\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
 ```
 
-- `MOTORS:<n>` — actuator count for this board (`MAX_ACTUATORS`, `board_config.h`): `4` on BlueBuzzah, `5` on PentaBuzzer. Lets the app detect board type without a separate query.
+- `HW:<gen>` — hardware generation (`HW_VERSION_STRING`, `board_config.h`): `v2` (Feather nRF52840) or `v3` (XIAO ESP32-S3). This is the authoritative board identifier for apps — use it (not `MOTORS`) to distinguish hardware generations. The same generation is also broadcast pre-connect in the advertisement's manufacturer data: company ID `0xFFFF` (little-endian) + `'B'` + version byte (`0x02`/`0x03`), see `BLE_MFG_DATA_INIT` in `config.h`.
+- `MOTORS:<n>` — actuator count for this board (`MAX_ACTUATORS`, `board_config.h`): `4` on BlueBuzzah, `5` on PentaBuzzer. Note this is the board's *capacity*, not the number of motors physically connected.
 - `PROFILE:<id>:<name>` — the currently loaded profile's 1-based ID and name (`ProfileManager::getCurrentProfileId()`/`getCurrentProfileName()`), e.g. `PROFILE:1:regular_vcr`. Only emitted when the profile manager is available (effectively always).
-- Both lines immediately follow `FW` and precede the battery keys, on every response path (including the deferred-SECONDARY-query path below).
+- `HW`, `MOTORS`, and `PROFILE` immediately follow `FW` (in that order) and precede the battery keys, on every response path (including the deferred-SECONDARY-query path below).
 - `BATP`/`BATS`: PRIMARY/SECONDARY battery voltage, `%.2f`. When SECONDARY is connected, the firmware defers the response while it queries SECONDARY (internal `GET_BATTERY`, 1000 ms timeout); on timeout or no SECONDARY, `BATS` is `0.00`. A concurrent INFO/BATTERY while a query is pending returns `BATS:0.00` immediately. `0.00` is the in-band "no reading" sentinel for both keys (`BATP:0.00` means the local measurement failed, not a dead pack — a real LiPo never reads 0 V); apps must treat `≤ 0` as "unknown".
 - `STATUS` is a **collapsed 4-value approximation**: `IDLE`/`RUNNING`/`PAUSED`/`READY` only. Error/battery/connection states are invisible here — poll `SESSION_STATUS` for the true state.
 - Errors: none (always succeeds).
