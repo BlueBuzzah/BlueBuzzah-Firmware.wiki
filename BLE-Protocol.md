@@ -169,24 +169,39 @@ Returns the currently loaded profile's parameters. No arguments.
 
 ```
 Send: PROFILE_GET\x04
-Recv: TYPE:LRA\nFREQ:250\nON:100.0\nOFF:67.0\nSESSION:120\nAMPMIN:100\nAMPMAX:100\nPATTERN:rndp\nMIRROR:1\nJITTER:23.5\n\x04
+Recv: TYPE:LRA\nFREQ:250\nON:100.0\nOFF:67.0\nSESSION:120\nAMPMIN:100\nAMPMAX:100\nPATTERN:rndp\nMIRROR:1\nJITTER:23.5\nFINGERS:4\n\x04
 ```
 
 - `ON`/`OFF` are **milliseconds** (`%.1f`), `SESSION` is minutes, `JITTER` is percent (`%.1f`), `MIRROR` is `0`/`1`.
+- `FINGERS` is emitted **last**, after `JITTER`. It reports the profile's `numFingers`, not the board's motor count — use `INFO`'s `MOTORS` field for the hardware maximum.
 - Errors: `ERROR:Profile manager not available` · `ERROR:No profile loaded`
 
 ### PROFILE_CUSTOM
 
-Applies KEY:VALUE parameter pairs to the current in-memory profile (not persisted; does not reboot).
+Applies KEY:VALUE parameter pairs to the **Custom profile** (ID 4) and persists them. Does not reboot.
 
 ```
-Send: PROFILE_CUSTOM:FREQ:250:ON:100:OFF:67\x04
+Send: PROFILE_CUSTOM:ON:80:OFF:53\x04
 Recv: STATUS:CUSTOM_LOADED\n\x04
 ```
 
-- Requires an even number of arguments (≥ 2), applied in order; first invalid pair aborts with an error (earlier pairs in the same command **have already been applied**).
+- **The Custom profile must be loaded first** (`PROFILE_LOAD:4`). Any other active profile is rejected — preset profiles are immutable.
+- **`PATTERN`, `TYPE`, and `FREQ` are rejected on Custom.** They are not part of the persisted override, so they cannot be changed. Custom is RNDP-only by design.
+- Requires an even number of arguments (≥ 2). **All key names are validated before any pair is applied**, so a locked or unknown key rejects the whole command with nothing applied. A pair that fails its *range* check still aborts mid-batch, leaving earlier pairs applied in RAM but **nothing persisted** — re-read with `PROFILE_GET` to resynchronise after any error.
+- On success the whole batch is written to `/custom.bin` once. If that write fails, the response is `ERROR:Parameters applied but could not be saved` — the values are live in RAM but will not survive a reboot or profile switch.
 - Valid keys and ranges: see [Parameters](#parameters).
-- Errors: `ERROR:Cannot modify parameters during active session` · `ERROR:Invalid parameter format (KEY:VALUE pairs required)` · `ERROR:Profile manager not available` · `ERROR:Invalid parameter: <KEY>`
+- Errors: `ERROR:Cannot modify parameters during active session` · `ERROR:Invalid parameter format (KEY:VALUE pairs required)` · `ERROR:Profile manager not available` · `ERROR:Custom profile must be loaded before editing parameters` · `ERROR:Parameter <KEY> is not adjustable on the Custom profile` · `ERROR:Invalid parameter: <KEY>` · `ERROR:Parameters applied but could not be saved`
+
+#### Custom profile persistence
+
+Custom's editable parameters live in their own file, `/custom.bin`, separate from `/settings.bin`. They survive both a switch to another profile and back, and a power cycle.
+
+The separation is structural: `settings.bin` holds a single parameter block for the active profile and is rewritten by `PROFILE_LOAD` for **every** profile, so it cannot also hold Custom's values.
+
+- Precedence on load: built-in defaults → `settings.bin` → `custom.bin` (the override wins).
+- The override is re-applied on both `PROFILE_LOAD:4` and the boot path, so a device that reboots with Custom active keeps the user's values.
+- Fields are revalidated against the current bounds on load; an out-of-range field falls back to the built-in default rather than rejecting the whole record.
+- `FACTORY_RESET` deletes `/custom.bin` as well as `/settings.bin`.
 
 ### SESSION_START
 
@@ -228,15 +243,16 @@ Recv: SESSION_STATUS:RUNNING\nELAPSED:120\nTOTAL:7200\nPROGRESS:1\n\x04
 
 ### PARAM_SET
 
-Sets a single profile parameter (in-memory; not persisted; no reboot).
+Sets a single profile parameter on the **Custom profile** (ID 4) and persists it. No reboot.
 
 ```
-Send: PARAM_SET:FREQ:250\x04
-Recv: PARAM:FREQ\nVALUE:250\n\x04
+Send: PARAM_SET:ON:80\x04
+Recv: PARAM:ON\nVALUE:80\n\x04
 ```
 
+- Same gating as `PROFILE_CUSTOM`: Custom must be loaded, and `PATTERN`/`TYPE`/`FREQ` are rejected. A single-parameter edit persists exactly like a one-pair batch, so it cannot report success and then vanish on reboot.
 - Parameter name is case-insensitive; echoed back uppercased. Valid keys/ranges: see [Parameters](#parameters).
-- Errors: `ERROR:Cannot modify parameters during active session` · `ERROR:Parameter name and value required` · `ERROR:Profile manager not available` · `ERROR:Invalid parameter name or value out of range`
+- Errors: `ERROR:Cannot modify parameters during active session` · `ERROR:Parameter name and value required` · `ERROR:Profile manager not available` · `ERROR:Custom profile must be loaded before editing parameters` · `ERROR:Parameter <KEY> is not adjustable on the Custom profile` · `ERROR:Invalid parameter name or value out of range` · `ERROR:Parameter applied but could not be saved`
 
 ### CALIBRATE_START / CALIBRATE_BUZZ / CALIBRATE_STOP
 
@@ -296,22 +312,35 @@ Query or set debug mode. Same value rules, persistence, SECONDARY sync (`DEBUG_S
 
 Valid keys for `PROFILE_CUSTOM` and `PARAM_SET` (`ProfileManager::setParameter`, keys case-insensitive):
 
+Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforced identically at set time (`setParameter`), at settings load (`loadSettings`), and at custom-override load (`loadCustomOverride`). Out-of-range values are **rejected**, never clamped.
+
 | Key | Type | Valid Range / Values | Unit |
 | --- | --- | --- | --- |
-| `TYPE` | enum | `LRA`, `ERM` (case-insensitive) | — |
-| `FREQ` | int | 50–300 | Hz |
-| `ON` | float | 10–1000 | **ms** |
-| `OFF` | float | 10–1000 | **ms** |
+| `ON` | float | 50–200 | **ms** |
+| `OFF` | float | 30–200 | **ms** |
 | `SESSION` | int | 1–240 | minutes |
-| `AMPMIN` | int | 0–100 | % |
-| `AMPMAX` | int | 0–100 | % |
-| `PATTERN` | enum | `rndp`, `sequential`, `mirrored` (case-insensitive; stored lowercase) | — |
+| `AMPMIN` | int | 20–100, must be ≤ `AMPMAX` | % |
+| `AMPMAX` | int | 20–100, must be ≥ `AMPMIN` | % |
 | `MIRROR` | int | `0` = off, any non-zero = on | — |
-| `JITTER` | float | 0–100 | % |
-| `FINGERS` | int | 1–MOTORS (board-dependent; `ProfileManager::setParameter`, `src/profile_manager.cpp`) | count |
+| `JITTER` | float | 0–50 | % |
+| `FINGERS` | int | 1–MOTORS (board-dependent) | count |
+| `TYPE` | enum | `LRA`, `ERM` — **rejected on Custom** | — |
+| `FREQ` | int | 50–300 — **rejected on Custom** | Hz |
+| `PATTERN` | enum | `rndp`, `sequential`, `mirrored` — **rejected on Custom** | — |
+
+> [!IMPORTANT]
+> `TYPE`, `FREQ`, and `PATTERN` are accepted by `ProfileManager::setParameter` but rejected by the `PROFILE_CUSTOM`/`PARAM_SET` handlers whenever Custom is the active profile — and Custom is the only editable profile. In practice this means **they cannot be set over BLE at all**. They are listed here because they still appear in `PROFILE_GET` output.
+>
+> `FREQ` in particular is inert: the profile field is stored and reported, but never reaches the DRV2605. Burst frequency is fixed at 250 Hz.
 
 > [!NOTE]
-> `AMPMIN`/`AMPMAX` are validated independently — the firmware does not reject `AMPMIN > AMPMAX`. `MIRROR` accepts any integer (no boolean validation).
+> `AMPMIN` and `AMPMAX` are cross-checked against each other. Because keys are applied **in order**, a client moving the whole amplitude window must order its writes so the window is widened first — e.g. going from 30/70 to 80/100, send `AMPMAX:100` before `AMPMIN:80`, otherwise `AMPMIN:80` is rejected against the still-stored max of 70. Every valid target pair is reachable in two writes, but only in the correct order.
+
+> [!NOTE]
+> `MIRROR` accepts any integer (no boolean validation).
+
+> [!NOTE]
+> **Jitter is clamped at pattern generation, not at input.** The requested `JITTER` is always accepted up to 50%, but the excursion applied to `OFF` is limited so the inter-burst gap never falls below `MIN_INTER_BURST_GAP_MS` (5 ms) — consecutive bursts closer than that mask one another. At long `ON` with short `OFF` the effective jitter is therefore lower than requested: at `ON:200 OFF:30`, 50% requested yields roughly 26% effective. The researched defaults (`ON:100 OFF:67 JITTER:23.5`) are never clamped.
 
 > [!NOTE]
 > **`FINGERS` is applied at `SESSION_START`.** It sets how many fingers per hand the pattern drives; valid range is `1..MOTORS` for the connected board (validated in `ProfileManager::setParameter`). `MenuController::handleSessionStart` initializes `numFingers = MAX_ACTUATORS` and, when a profile is loaded, overrides it with `profile->numFingers`. If no profile value is set (or no profile is loaded), the session drives all `MOTORS` fingers.
@@ -323,11 +352,15 @@ Valid keys for `PROFILE_CUSTOM` and `PARAM_SET` (`ProfileManager::setParameter`,
 | 1 | `regular_vcr` | Regular vCR — non-mirrored, no jitter (default) | 250 | 100/67 | 0% | 100–100 | 120 min | rndp | no |
 | 2 | `noisy_vcr` | Noisy vCR — mirrored, 23.5% jitter | 250 | 100/67 | 23.5% | 100–100 | 120 min | rndp | yes |
 | 3 | `hybrid_vcr` | Hybrid vCR — non-mirrored, 23.5% jitter | 250 | 100/67 | 23.5% | 100–100 | 120 min | rndp | no |
-| 4 | `custom_vcr` | Custom vCR — variable amplitude & frequency randomization (210–260 Hz) | 250 | 100/67 | 23.5% | 70–100 | 120 min | rndp | no |
+| 4 | `custom_vcr` | Custom vCR — the only user-editable profile | 250 | 100/67 | 23.5% | 70–100 | 120 min | rndp | no |
 | 5 | `gentle` | Gentle — lower amplitude (v2) | 250 | 80/87 | 15% | 30–70 | 60 min | sequential | yes |
 | 6 | `quick_test` | Quick test — 5 minutes (v2) | 250 | 100/67 | 23.5% | 50–100 | 5 min | rndp | yes |
 
-Settings persist to LittleFS as binary `/settings.bin` (magic `0xBB`) — not JSON.
+Profile 4 is the only profile `PROFILE_CUSTOM` and `PARAM_SET` will edit; the values above are its first-use defaults, restored by `FACTORY_RESET`. Burst frequency is fixed at 250 Hz on every profile.
+
+`SESSION_START` drives each profile's configured `AMP` range: a session runs at a fixed amplitude when min and max are equal, and randomises per burst within the range otherwise.
+
+Settings persist to LittleFS as binary `/settings.bin` (magic `0xBB`) — not JSON. The Custom profile's user-edited parameters persist separately to `/custom.bin` (magic `0xBC`); see [Custom profile persistence](#custom-profile-persistence).
 
 ## Session States
 
@@ -368,6 +401,10 @@ Canonical list — clients mapping errors to user-facing messages must match aga
 | `Cannot modify parameters during active session` | PROFILE_CUSTOM, PARAM_SET |
 | `Invalid parameter format (KEY:VALUE pairs required)` | PROFILE_CUSTOM |
 | `Invalid parameter: <KEY>` | PROFILE_CUSTOM |
+| `Custom profile must be loaded before editing parameters` | PROFILE_CUSTOM, PARAM_SET |
+| `Parameter <KEY> is not adjustable on the Custom profile` | PROFILE_CUSTOM, PARAM_SET |
+| `Parameters applied but could not be saved` | PROFILE_CUSTOM |
+| `Parameter applied but could not be saved` | PARAM_SET |
 | `Parameter name and value required` | PARAM_SET |
 | `Invalid parameter name or value out of range` | PARAM_SET |
 | `Therapy engine not available` | SESSION_START |
