@@ -223,7 +223,7 @@ The firmware detects PHY changes via `BLE_GAP_EVT_PHY_UPDATE` and:
 2. Resets path asymmetry tracking
 3. Conditionally resets clock sync if few samples collected
 
-This ensures synchronization converges within ~5 seconds after PHY upgrade.
+Only PHY changes on the glove link count; a phone PHY change is ignored. If sync is reset, PINGs run at the 70ms acquire cadence until it is valid again, so it reconverges in ~350ms.
 
 ## Path Asymmetry Tracking
 
@@ -306,6 +306,7 @@ Connection health monitoring is unified with clock sync — there is no separate
 
 | Parameter | Value |
 |-----------|-------|
+| Interval (acquiring) | 70ms until clock sync is valid (`SYNC_ACQUIRE_INTERVAL_MS`) |
 | Interval (idle) | 1 second (`KEEPALIVE_INTERVAL_MS`) |
 | Interval (therapy) | 250ms / 4Hz (`SYNC_ACTIVE_INTERVAL_MS`) |
 | Timeout | 6 seconds (`KEEPALIVE_TIMEOUT_MS`, 6 missed) |
@@ -380,6 +381,7 @@ From `config.h`:
 
 | Constant | Value | Description |
 |----------|-------|-------------|
+| `SYNC_ACQUIRE_INTERVAL_MS` | 70 | PING cadence until clock sync is valid (cold or warm start) |
 | `KEEPALIVE_INTERVAL_MS` | 1000 | PING cadence when idle (1Hz, unified keepalive + clock sync) |
 | `SYNC_ACTIVE_INTERVAL_MS` | 250 | PING cadence during therapy (4Hz) |
 | `KEEPALIVE_TIMEOUT_MS` | 6000 | 6 missed PINGs = connection lost |

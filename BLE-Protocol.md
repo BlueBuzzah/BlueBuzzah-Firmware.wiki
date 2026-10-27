@@ -46,9 +46,9 @@ flowchart LR
 
 | Parameter | Value | Source |
 | --- | --- | --- |
-| ATT MTU | **200 bytes** (`BLE_MTU`, local const) | `ble_manager.cpp` `BLEManager::begin()` / `configPrphConn` |
-| Connection interval | 7.5–10 ms | `config.h` `BLE_INTERVAL_MIN/MAX_MS` |
-| Advertising | continuous; NUS UUID in the primary advertising packet (scan-response fallback if full); device name in scan response; restart on disconnect | `ble_manager.cpp` `setupAdvertising()` |
+| ATT MTU | **200 bytes** (`BLE_MTU`). Only the GATT client can start the exchange: the SECONDARY requests it on connect; a phone must request it (iOS does automatically, Android apps must call `requestMtu`) or the link stays at 23 | `ble_manager_*.cpp` `BLEManager::begin()` / `_onCentralConnect` |
+| Connection interval | 7.5–10 ms on the glove link; once a phone is identified the PRIMARY requests **30–50 ms** for it | `config.h` `BLE_INTERVAL_MIN/MAX_MS`, `BLE_PHONE_INTERVAL_MIN/MAX_UNITS` |
+| Advertising | continuous; NUS UUID in the primary advertising packet (scan-response fallback if full); device name in scan response; restart on disconnect. 20–152.5 ms while the SECONDARY slot is free, **500 ms** while the SECONDARY is connected (only the phone slot is open) | `ble_manager_*.cpp` `setupAdvertising()` / `updateAdvertisingInterval()` |
 | Authentication | **none** — any phone in range may connect and issue commands | (`BLE_AUTH_TOKEN` in `config.h` is dead code) |
 
 ## Message Format
@@ -69,15 +69,16 @@ Parsing rules (from `MenuController::parseCommand`):
 ### Responses (Glove → App)
 
 ```
-KEY1:VALUE1\nKEY2:VALUE2\n\x04
+CMD:COMMAND_NAME\nKEY1:VALUE1\nKEY2:VALUE2\n\x04
 ```
 
 - `KEY:VALUE` lines separated by `\n`; a single trailing `\x04` terminates the response. Each line ≤ 127 chars.
-- Errors: single line `ERROR:<description>` followed by `\x04`. See [Error Strings](#error-strings).
+- **Every reply starts with `CMD:<COMMAND_NAME>`**, the uppercased command it answers (including errors, unknown commands, and deferred `INFO`/`BATTERY` replies). With no request IDs this is how a client tells a late reply to an earlier command from the one it is waiting for. Only a message that fails to parse at all gets an `ERROR` with no `CMD` line. Firmware before this field omitted it; clients should fall back to key matching when it is absent. **The examples below omit the `CMD` line for brevity.**
+- Errors: `CMD:<COMMAND_NAME>\nERROR:<description>` followed by `\x04`. See [Error Strings](#error-strings).
 - Booleans are emitted as lowercase `true`/`false`. Floats use fixed decimals as specified per command.
 
 > [!NOTE]
-> **TX size limit — 511 bytes, chunked over notifications.** `BLEManager::enqueueTx` rejects any message ≥ `MESSAGE_BUFFER_SIZE − 1` (511 bytes, `config.h`) and the menu layer ignores the failure — a response that size is silently dropped. Everything under that limit is queued and sent as one or more BLE notification packets: each `notify()` call carries at most `BLE_CHUNK_SIZE` (100 bytes, fits the 200-byte ATT MTU), so a response longer than 100 bytes — `HELP` (~400 bytes) is the common case — arrives as **multiple notification packets on the RX characteristic**. Clients **MUST concatenate incoming notification payloads and wait for the trailing `\x04` (EOT)** before parsing; treating each notification as a complete response will truncate multi-packet replies.
+> **TX size limit — 511 bytes, chunked over notifications.** `BLEManager::enqueueTx` rejects any message ≥ `MESSAGE_BUFFER_SIZE − 1` (511 bytes, `config.h`) and the menu layer ignores the failure — a response that size is silently dropped. Everything under that limit is queued and sent as one or more BLE notification packets: each notification carries one ATT packet of at most MTU − 3 bytes (and at most `BLE_CHUNK_SIZE`, 100 bytes, on v3), so a long response — `HELP` (~400 bytes) is the common case — arrives as **multiple notification packets on the RX characteristic**, and every response does on a link left at the default 23-byte MTU. Clients **MUST concatenate incoming notification payloads and wait for the trailing `\x04` (EOT)** before parsing; treating each notification as a complete response will truncate multi-packet replies.
 
 > [!NOTE]
 > **There are no unsolicited firmware→phone messages.** Battery warnings, session completion, secondary-glove loss, and error states are only observable by polling — and only `SESSION_STATUS` exposes the full state (see [Session States](#session-states)). Every response is a direct reply to a phone command.
@@ -159,7 +160,7 @@ Send: PROFILE_LOAD:2\x04
 Recv: STATUS:REBOOTING\nPROFILE:noisy_vcr\n\x04
 ```
 
-- After the response the firmware waits 100 ms and issues a system reset. The BLE connection drops; the app should expect the disconnect and reconnect (~3 s).
+- After the response the firmware drains its TX queue (≤ 300 ms), disconnects every link, and resets. The app should start reconnecting as soon as it sees `STATUS:REBOOTING` (~3 s until the glove advertises again).
 - Rejected while a session is active — `RUNNING`, `PAUSED`, or `LOW_BATTERY` (`isActiveState()`, matching [Session States](#session-states)). The session must be stopped first.
 - Errors: `ERROR:Profile ID required` · `ERROR:Profile manager not available` · `ERROR:Invalid profile ID` · `ERROR:Session must be stopped before loading a profile`
 
@@ -209,10 +210,11 @@ Starts a therapy session using the current profile. Notifies SECONDARY if connec
 
 ```
 Send: SESSION_START\x04
-Recv: SESSION_STATUS:RUNNING\n\x04
+Recv: SESSION_STATUS:RUNNING\nELAPSED:0\nTOTAL:7200\n\x04
 ```
 
-- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Battery too low` (PRIMARY battery critical)
+- `TOTAL` is the session length in seconds from the active profile (correct for Custom); `ELAPSED` is always 0 here.
+- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Battery too low` (PRIMARY battery critical) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses.
 - Pattern mapping nuance: the engine maps `PATTERN` `rndp`→RNDP and `sequential`→SEQUENTIAL; a profile with `PATTERN:mirrored` runs as **RNDP** (mirroring is governed solely by the separate `MIRROR` flag).
 
 ### SESSION_PAUSE / SESSION_RESUME / SESSION_STOP
@@ -286,7 +288,7 @@ Send: RESTART\x04
 Recv: STATUS:REBOOTING\n\x04
 ```
 
-- 100 ms after the response, the device resets; expect the BLE disconnect. Errors: none.
+- After the response the firmware drains its TX queue (≤ 300 ms), disconnects, and resets; reconnect as soon as `STATUS:REBOOTING` arrives. Errors: none.
 
 ### THERAPY_LED_OFF
 
@@ -410,6 +412,7 @@ Canonical list — clients mapping errors to user-facing messages must match aga
 | `Therapy engine not available` | SESSION_START |
 | `Session already active` | SESSION_START |
 | `Battery too low` | SESSION_START |
+| `Sync not ready` | SESSION_START |
 | `No active session` | SESSION_PAUSE, SESSION_RESUME |
 | `Session is not paused` | SESSION_RESUME |
 | `Cannot calibrate during active session` | CALIBRATE_START |
