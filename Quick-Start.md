@@ -6,12 +6,23 @@ Get the BlueBuzzah firmware running on your hardware in minutes.
 
 ### Hardware
 
+**v2 (BlueBuzzah)**:
+
 - 2x Adafruit Feather nRF52840 Express boards
 - 2x TCA9548A I2C multiplexer breakouts
 - 8x DRV2605 haptic driver breakouts (4 per glove)
 - 8x LRA motors (4 per glove)
 - 2x LiPo batteries (3.7V, 500mAh+ recommended)
 - Wiring and connectors
+
+**v3 (PentaBuzzer)**:
+
+- 2x PentaBuzzer boards (Seeed XIAO ESP32-S3; TCA9548A and 5x DRV2605 on board)
+- 10x LRA motors (5 per glove: index, middle, ring, pinky, thumb)
+- 2x LiPo batteries (3.7V). Motors run from the battery, not USB, so a USB-only bench boot can't drive them
+
+> [!NOTE]
+> The v3 motor JST ports are silk-labeled in reverse: firmware finger N plugs into the port labeled 5−N (index = 5, thumb = 1).
 
 ### Software
 
@@ -22,85 +33,97 @@ Get the BlueBuzzah firmware running on your hardware in minutes.
 ## 1. Clone the Repository
 
 ```bash
-git clone https://github.com/your-org/BlueBuzzah-Firmware.git
+git clone https://github.com/BlueBuzzah/BlueBuzzah-Firmware.git
 cd BlueBuzzah-Firmware
 ```
 
 ## 2. Build the Firmware
 
 ```bash
-# Build for nRF52840
-pio run
+# v2: Feather nRF52840
+pio run -e adafruit_feather_nrf52840
+
+# v3: PentaBuzzer (XIAO ESP32-S3)
+pio run -e pentabuzzer_esp32s3
 
 # Expected output: SUCCESS
 ```
 
-## 3. Configure Device Roles
+Always pass `-e`: `platformio.ini` has no default environment, so a bare `pio run` builds every environment, including the native test ones.
 
-Each glove needs a role configuration file. Create `data/settings.json`:
-
-**PRIMARY Device**:
-
-```json
-{
-  "deviceRole": "Primary"
-}
-```
-
-**SECONDARY Device**:
-
-```json
-{
-  "deviceRole": "Secondary"
-}
-```
-
-Upload the filesystem:
-
-```bash
-pio run -t uploadfs
-```
-
-## 4. Upload Firmware
+## 3. Upload Firmware
 
 Connect each device via USB and upload:
 
 ```bash
-# Upload firmware
-pio run -t upload
+# Upload firmware (use the env for your board)
+pio run -e adafruit_feather_nrf52840 -t upload
+pio run -e pentabuzzer_esp32s3 -t upload
 
-# Monitor serial output
+# Monitor serial output (115200 baud)
 pio device monitor
 ```
 
-Repeat for both devices with their respective `settings.json` files.
+Repeat for both devices.
+
+> [!TIP]
+> `python deploy.py` does steps 2–4 in one go: it detects connected boards (v2 or v3), builds and uploads the matching environment, and assigns PRIMARY/SECONDARY over serial. End users can use the BlueBuzzah Updater desktop app instead, which flashes release firmware and sets the role.
+
+## 4. Configure Device Roles
+
+A device with no stored role does not start. It blinks orange slowly and prints `DEVICE NOT CONFIGURED` on serial until it receives a role. In the serial monitor, send `SET_ROLE:PRIMARY` to the first glove:
+
+```
+SET_ROLE:PRIMARY
+```
+
+and `SET_ROLE:SECONDARY` to the second:
+
+```
+SET_ROLE:SECONDARY
+```
+
+The device replies `[CONFIG] Role set to PRIMARY - restarting...` and reboots. The role is stored in `/settings.bin` on the device's internal flash.
+
+- `GET_ROLE` prints the current role; `FACTORY_RESET` deletes the stored settings and reboots into the unconfigured state.
+- v2 only: holding the USER button (pin 7) during boot forces SECONDARY for that boot, regardless of the stored role.
 
 ## 5. Verify Boot Sequence
 
-Power on both devices simultaneously. Watch for LED indicators:
+Power on both devices (order and timing don't matter; PRIMARY advertises and SECONDARY scans until they connect). Watch for LED indicators:
 
-| Step | LED Pattern      | Meaning           |
-| ---- | ---------------- | ----------------- |
-| 1    | Rapid blue flash | BLE initializing  |
-| 2    | 5x green flash   | Devices connected |
-| 3    | Solid green      | Ready for therapy |
+| Step | LED Pattern        | Meaning                                              |
+| ---- | ------------------ | ---------------------------------------------------- |
+| 1    | Blue fast blink    | Starting up                                          |
+| 2    | Cyan fast blink    | Hardware initialized, BLE starting                   |
+| 3    | Blue breathe       | IDLE: advertising (PRIMARY) or scanning (SECONDARY)  |
+| 4    | Solid green        | READY: gloves connected                              |
+| 5    | Green pulse        | RUNNING: therapy auto-started after 30s with no phone |
 
 > [!WARNING]
-> **Timeout**: If LED shows slow red flash after 30 seconds, devices failed to connect. See [Boot Sequence](Boot-Sequence) for troubleshooting.
+> There is no connection timeout. If the gloves stay on blue breathe, they haven't found each other; they keep trying indefinitely. A red slow blink means BLE initialization failed. See [Boot Sequence](Boot-Sequence) for troubleshooting.
 
 ## 6. Test BLE Connection
 
-Use a BLE terminal app (e.g., nRF Connect) to connect to "BlueBuzzah":
+Use a BLE terminal app (e.g., nRF Connect) to connect to "BlueBuzzah" (the PRIMARY). End every command with the EOT byte `0x04`; the firmware doesn't process a command until it receives EOT. The same commands can also be typed into the serial monitor, one per line.
 
 ```
 Send: INFO
-Recv: ROLE:PRIMARY
+Recv: CMD:INFO
+      ROLE:PRIMARY
       NAME:BlueBuzzah
-      FW:2.0.0
+      FW:<version>
+      HW:v2
+      MOTORS:4
+      PROFILE:1:regular_vcr
       BATP:3.72
       BATS:3.68
       STATUS:IDLE
 ```
+
+v3 reports `HW:v3` and `MOTORS:5`. `BATS` is `0.00` when no SECONDARY is connected.
+
+If the gloves were solid green for 30s before the phone connected, therapy has already auto-started (`STATUS:RUNNING`). Send `SESSION_STOP` before steps 7 and 8; calibration and profile loading are refused during a session.
 
 ## 7. Test Motors (Calibration Mode)
 
@@ -108,36 +131,51 @@ Enter calibration mode to test individual motors:
 
 ```
 Send: CALIBRATE_START
-Recv: MODE:CALIBRATION
+Recv: CMD:CALIBRATE_START
+      MODE:CALIBRATION
 
 Send: CALIBRATE_BUZZ:0:80:500
-Recv: FINGER:0
+Recv: CMD:CALIBRATE_BUZZ
+      FINGER:0
       INTENSITY:80
       DURATION:500
 ```
 
-| Finger Index | Device    | Finger                     |
-| ------------ | --------- | -------------------------- |
-| 0-3          | PRIMARY   | Index, Middle, Ring, Pinky |
-| 4-7          | SECONDARY | Index, Middle, Ring, Pinky |
+| Finger Index (v2) | Finger Index (v3) | Device    | Finger                            |
+| ----------------- | ----------------- | --------- | --------------------------------- |
+| 0-3               | 0-4               | PRIMARY   | Index, Middle, Ring, Pinky (Thumb) |
+| 4-7               | 5-9               | SECONDARY | Index, Middle, Ring, Pinky (Thumb) |
+
+Intensity is 0-100, duration 50-2000ms.
 
 Exit calibration:
 
 ```
 Send: CALIBRATE_STOP
-Recv: MODE:NORMAL
+Recv: CMD:CALIBRATE_STOP
+      MODE:NORMAL
 ```
 
 ## 8. Start a Therapy Session
 
 ```
 Send: PROFILE_LOAD:2
-Recv: STATUS:REBOOTING
-      PROFILE:Noisy VCR
-
-Send: SESSION_START
-Recv: SESSION_STATUS:RUNNING
+Recv: CMD:PROFILE_LOAD
+      STATUS:REBOOTING
+      PROFILE:noisy_vcr
 ```
+
+The PRIMARY saves the profile and reboots, so the BLE connection drops. Reconnect, then:
+
+```
+Send: SESSION_START
+Recv: CMD:SESSION_START
+      SESSION_STATUS:RUNNING
+      ELAPSED:0
+      TOTAL:7200
+```
+
+Right after the gloves connect, `SESSION_START` may return `ERROR:Sync not ready` while clock sync converges (well under a second normally). Retry.
 
 **Available Profiles**:
 
@@ -146,30 +184,31 @@ Recv: SESSION_STATUS:RUNNING
 | 1   | Regular VCR | Non-mirrored, no jitter                      |
 | 2   | Noisy VCR   | Mirrored with 23.5% jitter                   |
 | 3   | Hybrid VCR  | Non-mirrored with 23.5% jitter               |
-| 4   | Custom VCR  | Variable amplitude & frequency randomization |
-| 5   | Gentle      | Lower amplitude, sequential pattern (v2)     |
-| 6   | Quick Test  | 5-minute session for testing (v2)            |
+| 4   | Custom VCR  | Amplitude randomized 70-100%; the only editable profile |
+| 5   | Gentle      | Lower amplitude, sequential pattern          |
+| 6   | Quick Test  | 5-minute session for testing                 |
 
 ## Common Build Commands
 
 ```bash
-# Build
-pio run
+# Build (env: adafruit_feather_nrf52840 for v2, pentabuzzer_esp32s3 for v3)
+pio run -e <env>
 
 # Upload firmware
-pio run -t upload
+pio run -e <env> -t upload
 
-# Upload filesystem (settings.json)
-pio run -t uploadfs
+# Build, upload, and assign roles interactively
+python deploy.py
 
 # Serial monitor
 pio device monitor
 
 # Clean build
-pio run -t clean
+pio run -e <env> -t clean
 
-# Run unit tests
+# Run unit tests (4-motor / 5-motor configuration)
 pio test -e native
+pio test -e native_penta
 ```
 
 ## Next Steps
@@ -185,24 +224,26 @@ pio test -e native
 
 - Ensure PlatformIO is installed: `pio --version`
 - Check USB connection to device
-- Try `pio run -t clean` then rebuild
+- Try `pio run -e <env> -t clean` then rebuild
 
 ### Upload Fails
 
 - Check USB port selection in PlatformIO
-- Verify device is in bootloader mode (double-press reset button)
+- v2: put the Feather in bootloader mode (double-press the reset button)
 
 ### Devices Won't Connect
 
-- Power on both devices within 2 seconds of each other
 - Keep devices within 1 meter during boot
-- Check battery voltage (> 3.4V required)
-- Verify `settings.json` has correct roles
+- Check battery voltage (> 3.4V is the low-battery threshold; below 3.3V `SESSION_START` is refused)
+- Verify one glove is PRIMARY and the other SECONDARY: send `GET_ROLE` over serial, or check the boot log line `[ROLE] Device configured as:`
+- v2: make sure the USER button isn't held at boot (it forces SECONDARY)
 
 ### Motors Don't Vibrate
 
 - Enter calibration mode and test individually
+- Send `MOTOR_DIAG` (buzz every channel) or `MOTOR_PRESENT` (open-load probe of every port) over serial
 - Check I2C wiring to TCA9548A and DRV2605 boards
-- Verify motors are connected to correct DRV2605 outputs
+- Verify motors are connected to correct DRV2605 outputs (v3: port labeled 5−N for finger N)
+- v3: run from a charged battery; motors can't run on USB power alone
 
 See [Boot Sequence](Boot-Sequence) for detailed troubleshooting guide.

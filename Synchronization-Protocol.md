@@ -2,7 +2,7 @@
 
 PRIMARY-SECONDARY bilateral synchronization protocol for coordinated therapy.
 
-**Implementation**: `sync_protocol.h`, `sync_protocol.cpp`
+**Implementation**: `sync_protocol.h`, `sync_protocol.cpp`; message handling in `main.cpp` (`onBLEMessage`)
 
 ## Overview
 
@@ -20,7 +20,7 @@ PRIMARY-SECONDARY bilateral synchronization protocol for coordinated therapy.
 | `PAUSE_SESSION` | P→S | Pause active session |
 | `RESUME_SESSION` | P→S | Resume paused session |
 | `STOP_SESSION` | P→S | End therapy session |
-| `MC` (MACROCYCLE) | P→S | Batched therapy events (up to 12 per message) — the therapy path |
+| `MC` (MACROCYCLE) | P→S | Batched therapy events (up to `MACROCYCLE_MAX_EVENTS` = 3 × motors: 12 on v2, 15 on v3) — the therapy path |
 | `MC_ACK` (MACROCYCLE_ACK) | S→P | Acknowledge a macrocycle |
 | `PING` | P→S | Latency measurement + keepalive |
 | `PONG` | S→P | Latency measurement response |
@@ -29,6 +29,20 @@ PRIMARY-SECONDARY bilateral synchronization protocol for coordinated therapy.
 | `DEACTIVATE` | — | Reserved / unused (see note) |
 
 > **Reserved types:** `BUZZ` and `DEACTIVATE` exist in the `SyncCommandType` enum and have factory/string-table entries, but neither is sent on the wire. Single-motor activation was superseded by `MC` batching, and motor turn-off is handled locally by the SECONDARY's paired activate/deactivate `ActivationQueue` — no over-the-air `DEACTIVATE` is emitted. They carry no payload parameters; if ever serialized they would be `BUZZ:seq|<micros>` / `DEACTIVATE:seq|<micros>` (the `<micros>` timestamp is the construction time the constructor stamps, not `0`).
+
+### Other Internal Messages
+
+These glove↔glove messages are plain strings, not `SyncCommand` frames (`main.cpp::onBLEMessage`). All are listed in `INTERNAL_MESSAGES[]` (`include/internal_messages.h`) so the PRIMARY's menu never treats them as phone commands.
+
+| Message | Direction | Purpose |
+|---------|-----------|---------|
+| `IDENTIFY:SECONDARY` | S→P | Handshake on connect (see [BLE Protocol](BLE-Protocol#connection-model)) |
+| `GET_BATTERY` | P→S | Request SECONDARY battery voltage for `INFO`/`BATTERY` |
+| `BATRESPONSE:<volts>` | S→P | Reply to `GET_BATTERY`, `%.2f` |
+| `LED_OFF_SYNC:<0\|1>` | P→S | Mirror `THERAPY_LED_OFF` |
+| `DEBUG_SYNC:<0\|1>` | P→S | Mirror `DEBUG` |
+| `CALIB_BUZZ:<finger>:<intensity>:<duration>` | P→S | Relayed `CALIBRATE_BUZZ` for a SECONDARY finger |
+| `CALIB_STOP` | P→S | Cancel a relayed calibration buzz |
 
 ## Message Format
 
@@ -41,13 +55,13 @@ COMMAND:sequence_id|timestamp|value|value|...
 | Field | Type | Description |
 |-------|------|-------------|
 | COMMAND | string | Command name (e.g., `START_SESSION`, `PING`, `MC`) |
-| sequence_id | uint32 | Monotonically increasing ID |
-| timestamp | uint64 | Construction time in microseconds since boot (`getMicros()`), always emitted; carries T1 for PING; ignored by the receiver (but still non-zero) for commands that don't use it, e.g. PONG / MC_ACK |
+| sequence_id | uint32 | Sequence number. PING draws from the global `g_sequenceGenerator` and PONG echoes it; `MC` has its own counter, starting at 0 at boot; session commands sent on a phone command carry `0` |
+| timestamp | uint64 | Construction time in microseconds since boot (`getMicros()`), always emitted; carries T1 for PING; ignored by the receiver (but still non-zero) for commands that don't use it, e.g. PONG / MC_ACK. The SECONDARY ignores it on PING too: PRIMARY keeps T1 locally |
 | value... | positional | Optional payload values, pipe-delimited |
 
 - Field delimiter: `|` (pipe)
 - Message terminator: `0x04` (EOT) — appended by the BLE manager, not by `serialize()`
-- 64-bit values larger than 32 bits are split into high/low parts (ARM Cortex-M4 has no 64-bit `printf`)
+- 64-bit values larger than 32 bits are split into high/low parts (the nRF52 Arduino toolchain has no 64-bit `printf`; both boards use the same format)
 
 ### Examples
 
@@ -55,13 +69,13 @@ COMMAND:sequence_id|timestamp|value|value|...
 START_SESSION:1|50000
 PING:5|1000000
 PONG:5|1000550|1000500|1000600
-MC:7|0|5050000|0|12345|100|12|0,0,100|167,1,100,7|...
+MC:7|0|5050000|0|12345|100|12|0,0,100,10|167,1,100,10|...
 MC_ACK:7|5050120
 ```
 
-> `serialize()` **always** emits the `seq|timestamp` pair. The timestamp is the message's **construction time** (`getMicros()`, microseconds since boot, set by the `SyncCommand` constructor) — it is **not** `0` at runtime. `createPingWithT1` overrides it with T1; for messages that don't use it (`PONG`, `MC_ACK`, session control) the receiver ignores the field, but it still carries a construction-time value. When the timestamp exceeds 32 bits (uptime > ~71 min) it is emitted as `tsHigh` immediately followed by `tsLow` zero-padded to 9 digits, concatenated into the single timestamp field (no extra pipe).
+> `serialize()` **always** emits the `seq|timestamp` pair. The timestamp is the message's **construction time** (`getMicros()`, microseconds since boot, set by the `SyncCommand` constructor) — it is **not** `0` at runtime. `createPingWithT1` overrides it with T1; for messages that don't use it (`PONG`, `MC_ACK`, session control) the receiver ignores the field, but it still carries a construction-time value. When the timestamp exceeds 32 bits (uptime > ~71 min) it is emitted as `tsHigh` immediately followed by `tsLow` zero-padded to 9 digits, concatenated into the single timestamp field (no extra pipe). That decimal string is not the real microsecond value (`deserialize` parses it as one number), which is harmless only because no receiver reads the field.
 >
-> `PING:5|1000000` carries T1 in the timestamp field. In `PONG:5|1000550|1000500|1000600` the first field is the PONG's construction time (ignored by the PTP math); T2 and T3 follow as positional data values, plus two more anchor values when [connection-anchor timestamping](#connection-anchor-timestamping-experimental) is enabled. T1/T3 are stamped at SoftDevice handoff, not at message creation — see [Transmit Timestamping](#transmit-timestamping). The `MC` macrocycle format is separate and has no `timestamp` field (see [MACROCYCLE Command](#macrocycle-command)).
+> `PING:5|1000000` carries T1 in the timestamp field. In `PONG:5|1000550|1000500|1000600` the first field is the PONG's construction time (ignored by the PTP math); T2 and T3 follow as positional data values, plus two more anchor values when [connection-anchor timestamping](#connection-anchor-timestamping-experimental) is enabled. T1/T3 are stamped at BLE-stack handoff, not at message creation — see [Transmit Timestamping](#transmit-timestamping). The `MC` macrocycle format is separate and has no `timestamp` field (see [MACROCYCLE Command](#macrocycle-command)).
 
 ## PING/PONG Latency Measurement
 
@@ -107,10 +121,10 @@ sequenceDiagram
 
 ### Measurement Algorithm
 
-PRIMARY measures round-trip time and calculates one-way latency:
+PRIMARY measures round-trip time, excluding the SECONDARY's processing time, and calculates one-way latency:
 
 ```cpp
-uint32_t rtt = pong_received_time - ping_sent_time;
+uint32_t rtt = (T4 - T1) - (T3 - T2);
 uint32_t oneWayLatency = rtt / 2;
 ```
 
@@ -137,7 +151,7 @@ if (_sampleCount >= MIN_SAMPLES && oneWay > OUTLIER_MULT * smoothedLatency) {
 ### Usage
 
 - PING/PONG probing occurs periodically during therapy
-- PRIMARY uses smoothed latency to schedule local motor activation
+- PRIMARY derives each macrocycle's lead time from it: 2 × smoothed one-way latency + 6 × its smoothed deviation + 15 ms overhead, clamped to 70–150 ms (`calculateAdaptiveLeadTime`; 50 ms before 3 samples)
 - Ensures both gloves buzz within acceptable sync window
 
 ## PTP-Style Clock Synchronization
@@ -165,7 +179,7 @@ offset = ((T2 - T1) + (T3 - T4)) / 2
 
 ### Transmit Timestamping
 
-T1 (PING sent) and T3 (PONG sent) are stamped at **SoftDevice handoff** — the moment the BLE stack accepts the packet — rather than at message creation. Both PING and PONG are enqueued as deferred-stamp TX entries and the timestamp is filled by the `onTxStamped` callback as the TX queue drains. This removes variable main-loop queuing delay from every PTP sample, which would otherwise appear as asymmetric propagation bias.
+T1 (PING sent) and T3 (PONG sent) are stamped at **BLE-stack handoff** (SoftDevice on v2, NimBLE on v3) — the moment the stack accepts the packet — rather than at message creation. Both PING and PONG are enqueued as deferred-stamp TX entries; as the TX queue drains, the BLE manager serializes them with the handoff time and reports it through the `onTxStamped` callback. This removes variable main-loop queuing delay from every PTP sample, which would otherwise appear as asymmetric propagation bias.
 
 **Stale-PONG rejection:** PRIMARY validates that a PONG's sequence number matches the in-flight PING (`pingSeq`). A late PONG from a previous PING is discarded without consuming keepalive credit, so it cannot poison an offset sample or trigger a false timeout.
 
@@ -176,7 +190,7 @@ During initial sync, samples pass RTT and MAD-based outlier filters:
 | Filter | Threshold | Purpose |
 |--------|-----------|---------|
 | RTT Quality | 60ms | Reject retransmission-affected samples |
-| Offset Outlier | 5ms | Reject sudden jumps from EMA |
+| Offset Outlier | max(3 × MAD, 5ms) from the window median | Drop outliers from the last 10 samples before taking the median |
 
 ### Maintenance-Mode Quality Gates (post-convergence)
 
@@ -186,7 +200,7 @@ After sync has converged, each maintenance sample passes three gates in order be
 |------|------|---------|
 | RTT hard ceiling | RTT ≤ 60ms | Discard retransmission-polluted exchanges |
 | Lucky-packet | RTT ≤ minRTT + 10ms | Select low-jitter packets where the PTP symmetry assumption holds; the tracked `minRTT` decays up 200µs/sample to adapt if the link degrades |
-| Innovation gate | jump ≤ 5ms, else reject | Reject transient jumps; if a jump persists 5 consecutive samples, **hard re-anchor** to the new value (treated as a genuine clock step) |
+| Innovation gate | jump ≤ 5ms, else reject | Reject transient jumps; after 5 consecutive rejections, the next jumping sample **hard re-anchors** the offset to its value (treated as a genuine clock step) |
 
 Drift rate is measured over a dedicated ≥500ms wall-time window (separate `_driftAnchor` pair) so the faster 4Hz therapy cadence cannot starve drift estimation of a long-enough interval.
 
@@ -198,7 +212,7 @@ Clock offset uses slow EMA (α = 0.1) for stability:
 
 ## Connection-Anchor Timestamping (Experimental)
 
-> **Status:** Off by default (`SYNC_ANCHOR_TIMESTAMPING_ENABLED = 0`). Both gloves must be built with the same flag value — the flag changes the PONG wire format, so mismatched builds are incompatible.
+> **Status:** Off by default (`SYNC_ANCHOR_TIMESTAMPING_ENABLED = 0`). **v2 (nRF52) only**: the radio notifications are a SoftDevice feature, and on v3 `radio_anchor` is a stub that never finds an anchor, so the SECONDARY sends plain PONGs and sync stays on PTP. PRIMARY parses every PONG form regardless of the flag, so a flag mismatch between gloves only means PTP is used.
 
 Instead of inferring offset from round-trip timing, each glove hardware-timestamps the *same* BLE connection event and compares the two readings directly, sidestepping path-asymmetry error.
 
@@ -218,12 +232,14 @@ When BLE PHY upgrades (1M → 2M), RTT characteristics change significantly:
 | 1M | ~20ms |
 | 2M | ~10-15ms |
 
-The firmware detects PHY changes via `BLE_GAP_EVT_PHY_UPDATE` and:
+On v2 the firmware detects PHY changes via the SoftDevice's `BLE_GAP_EVT_PHY_UPDATE` and:
 1. Resets RTT latency statistics
 2. Resets path asymmetry tracking
 3. Conditionally resets clock sync if few samples collected
 
 Only PHY changes on the glove link count; a phone PHY change is ignored. If sync is reset, PINGs run at the 70ms acquire cadence until it is valid again, so it reconverges in ~350ms.
+
+v3 has no PHY-change hook: NimBLE negotiates 2M at connect, before sync traffic starts.
 
 ## Path Asymmetry Tracking
 
@@ -265,22 +281,30 @@ MC:seq|baseHigh|baseLow|offHigh|offLow|dur|count|d,f,a[,fo]|d,f,a[,fo]|...
 | Field | Description |
 |-------|-------------|
 | seq | Sequence number, echoed in `MC_ACK` |
-| baseHigh / baseLow | High/low 32 bits of `baseTime` (µs, PRIMARY clock) — split to preserve full µs precision and avoid 64-bit `printf` on Cortex-M4 |
+| baseHigh / baseLow | High/low 32 bits of `baseTime` (µs, PRIMARY clock) — split to preserve full µs precision without 64-bit `printf` |
 | offHigh / offLow | High/low 32 bits of the signed `clockOffset` (µs) |
 | dur | Common motor ON duration for every event in this macrocycle (ms) |
-| count | Number of events that follow (typically 12: 3 patterns × 4 fingers) |
+| count | Number of events that follow: 3 patterns × fingers in use (`FINGERS`, limited to detected motors), so 12 on v2 and 15 on v3 by default. At most `MACROCYCLE_MAX_EVENTS` (3 × motors) |
 | d | Delta from `baseTime` to this event's activation (ms) |
-| f | Finger index (0-3: Index, Middle, Ring, Pinky) |
+| f | SECONDARY motor index, 0 to motors − 1 (0=Index, 1=Middle, 2=Ring, 3=Pinky, 4=Thumb on v3). In non-mirrored patterns the PRIMARY plays a different finger for the same event; that index is not sent |
 | a | Amplitude percentage (0-100) |
-| fo | Frequency offset (**optional**, omitted when 0): `fo = (freqHz − 200) / 5`, decoded as `freqHz = 200 + fo × 5` (`MACROCYCLE_FREQ_BASE` = 200, `MACROCYCLE_FREQ_STEP` = 5) |
+| fo | Frequency offset (**optional**, omitted when 0): `fo = (freqHz − 200) / 5`, decoded as `freqHz = 200 + fo × 5` (`MACROCYCLE_FREQ_BASE` = 200, `MACROCYCLE_FREQ_STEP` = 5). Current firmware always sends `10` (250 Hz); an omitted `fo` decodes as 200 Hz |
 
 ### Example
 
 ```
-MC:1|0|5050000|0|12345|100|12|0,0,100|167,1,100|334,2,100,7|...
+MC:1|0|5050000|0|12345|100|12|0,0,100,10|167,1,100,10|334,2,100,10|...
 ```
 
-Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event, 12 events. The first event fires `baseTime + 0ms` on finger 0 at 100% (no `fo` → frequency unchanged); the third fires `baseTime + 334ms` on finger 2 at 100% with `fo=7` → 235Hz.
+Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event, 12 events (a v2 glove). The first event fires `baseTime + 0ms` on finger 0 at 100%; the third fires `baseTime + 334ms` on finger 2 at 100%. Each has `fo=10` → 250Hz.
+
+### Rejected and Skipped Macrocycles
+
+- SECONDARY rejects the whole frame when `count` is 0 or exceeds `MACROCYCLE_MAX_EVENTS` (12 on v2, 15 on v3), when fewer events follow than `count` says, or when anything follows the last event. A rejected frame plays nothing and gets no `MC_ACK`.
+- A frame that parses but whose `baseTime + offset` lands more than 5 seconds from the SECONDARY's clock plays nothing but **is** acknowledged, so PRIMARY does not retry.
+- Individual events with amplitude 0 or a finger index ≥ the SECONDARY's motor count are skipped; the rest of the frame plays.
+- If PRIMARY can't queue a macrocycle for the SECONDARY (serialization fails or the BLE TX queue refuses it), it skips that macrocycle locally too, so one hand never plays alone.
+- On the SECONDARY, a new macrocycle replaces any events still queued from the previous one.
 
 ### MACROCYCLE_ACK
 
@@ -288,15 +312,17 @@ Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event,
 MC_ACK:seq|<micros>
 ```
 
-SECONDARY's acknowledgement carries no payload. Its always-present timestamp field holds the ACK's construction time (`getMicros()`), which PRIMARY ignores — ACK matching keys on `seq`.
+SECONDARY's acknowledgement carries no payload. Its always-present timestamp field holds the ACK's construction time (`getMicros()`), which PRIMARY ignores. PRIMARY does no ACK matching or retransmission: any `MC_ACK` only refreshes its SECONDARY keepalive timer (`seq` is logged in debug mode).
 
 ### Frequency Randomization
 
-For the Custom vCR profile, motor frequency is randomized per finger at the start of each pattern cycle and carried in each event's `fo` field (there is no `BUZZ` traffic):
+**Not active in current firmware.** The engine can randomize motor frequency per finger at the start of each pattern and carry it in each event's `fo` field, but nothing calls `TherapyEngine::setFrequencyRandomization(enabled, minHz, maxHz)`. The Custom profile's `frequencyRandomization` flag is never applied, so every event carries 250 Hz (`fo=10`) on every profile.
+
+When enabled, the mechanism is:
 
 - PRIMARY draws `freq = frequencyMin + random(0, steps+1) × 5`, where `steps = (frequencyMax − frequencyMin) / 5`.
-- The default range is **210-260 Hz** in 5 Hz steps; the range is profile-configurable via `setFrequencyRange(minHz, maxHz)`.
-- Each finger gets an independent random frequency, encoded as `fo` in the `MC` event and decoded by SECONDARY.
+- The engine's default range is **210-260 Hz** in 5 Hz steps.
+- Each finger gets an independent random frequency, encoded as `fo` in the `MC` event and decoded by SECONDARY. There is no `BUZZ` traffic.
 
 ## Keepalive Protocol
 
@@ -309,19 +335,38 @@ Connection health monitoring is unified with clock sync — there is no separate
 | Interval (acquiring) | 70ms until clock sync is valid (`SYNC_ACQUIRE_INTERVAL_MS`) |
 | Interval (idle) | 1 second (`KEEPALIVE_INTERVAL_MS`) |
 | Interval (therapy) | 250ms / 4Hz (`SYNC_ACTIVE_INTERVAL_MS`) |
-| Timeout | 6 seconds (`KEEPALIVE_TIMEOUT_MS`, 6 missed) |
+| Timeout | 6 seconds (`KEEPALIVE_TIMEOUT_MS`) without PRIMARY traffic |
 
 ### Connection Loss Detection
 
-SECONDARY monitors PING reception:
+SECONDARY monitors traffic from PRIMARY; any PING or `MC` resets the timer:
 
 ```cpp
 if (millis() - lastKeepaliveReceived > KEEPALIVE_TIMEOUT_MS) {
-    // 6 missed PINGs = connection lost
+    // 6 s without PRIMARY traffic = connection lost
     stopAllMotors();
     transitionTo(CONNECTION_LOST);
 }
 ```
+
+PRIMARY runs the mirror check only while a session is active (including paused): 6 seconds (`PRIMARY_KEEPALIVE_TIMEOUT_MS`, `main.cpp`) without a PONG or `MC_ACK` makes it send `STOP_SESSION` and shut down its own motors.
+
+### Recovery
+
+- **Link dropped** (BLE disconnect): both gloves stop therapy and motors and enter `CONNECTION_LOST`. The SECONDARY scans continuously and reconnects, but the session does not resume; it must be started again. A glove with no reconnect within 30 seconds (`CONNECTION_LOST_TIMEOUT_MS`) drops to `IDLE`.
+- **Keepalive gap on a live link** (6 seconds without a PING or `MC`, but the BLE link never dropped): the SECONDARY stops its motors, enters `CONNECTION_LOST`, and restarts scanning at a low duty cycle. When PRIMARY traffic resumes it stops scanning and returns to `READY`. If a macrocycle arrived within the last 8 seconds (`MACROCYCLE_ACTIVE_WINDOW_MS`, longer than one macrocycle period), it goes back to `RUNNING` and keeps playing the PRIMARY's macrocycles.
+- `STOP_SESSION` clears that macrocycle record, so a stopped SECONDARY never returns to `RUNNING` this way.
+
+## Warm Start
+
+After a brief disconnect, PRIMARY reuses its last clock offset instead of collecting 5 fresh samples. The SECONDARY keeps no sync state of its own: it applies whatever offset each `MC` carries.
+
+1. Once sync is valid, every sample that passes the maintenance gates updates PRIMARY's cached offset and drift rate.
+2. When the SECONDARY reconnects within 15 seconds of the last cached sample (`SYNC_WARM_START_VALIDITY_MS`), PRIMARY projects the cached offset forward using the cached drift rate (capped at ±100 ppm) and enters warm-start mode. An older cache means a cold start.
+3. Each new sample within 5ms (`SYNC_WARM_START_TOLERANCE_US`) of the projection counts as a confirmation. After 3 (`SYNC_WARM_START_MIN_SAMPLES`, ~210ms at 70ms PINGs) sync is valid.
+4. A single sample more than 5ms off aborts warm start and discards the cache; sync then needs the normal 5 samples. This is what happens when the SECONDARY rebooted, because its clock restarted from zero.
+
+Macrocycles sent before the first confirmation carry offset 0. From the first confirmation on, they carry the projected offset. `SESSION_START` still answers `ERROR:Sync not ready` until all 3 confirmations arrive.
 
 ## Session Control Commands
 
@@ -331,7 +376,7 @@ if (millis() - lastKeepaliveReceived > KEEPALIVE_TIMEOUT_MS) {
 START_SESSION:seq|timestamp
 ```
 
-PRIMARY sends when user starts therapy. SECONDARY begins accepting therapy commands.
+PRIMARY sends when therapy starts. SECONDARY moves its state machine (and LED) to `RUNNING`. It does not gate playback on this: SECONDARY plays every valid `MC` it receives, whatever its state.
 
 ### PAUSE_SESSION
 
@@ -339,7 +384,7 @@ PRIMARY sends when user starts therapy. SECONDARY begins accepting therapy comma
 PAUSE_SESSION:seq|timestamp
 ```
 
-Temporarily halts therapy. Motors stop, timer freezes.
+Temporarily halts therapy. PRIMARY stops generating macrocycles. SECONDARY only changes state (`PAUSED`, yellow LED); it does not cancel events already queued from the last `MC`, so that macrocycle can finish playing. The session clock does not freeze: paused time counts toward the session length.
 
 ### RESUME_SESSION
 
@@ -355,25 +400,27 @@ Resumes paused session from where it stopped.
 STOP_SESSION:seq|timestamp
 ```
 
-Ends therapy session. Motors off, session state cleared.
+Ends therapy session. SECONDARY drops every already-scheduled macrocycle event and stops its motors immediately, and session state is cleared.
 
 ## Clock Synchronization
 
-The `SimpleSyncProtocol` class handles clock offset calculation:
+The `SimpleSyncProtocol` class (PRIMARY side) keeps the PTP offset. PRIMARY stamps it into every macrocycle and the SECONDARY applies it to `baseTime`:
 
 ```cpp
-// Calculate offset between PRIMARY and SECONDARY clocks
-int64_t offset = secondaryTime - primaryTime;
+// PRIMARY, per macrocycle (main.cpp onSendMacrocycle)
+mc.clockOffset = syncProtocol.getCorrectedOffset();  // median/EMA offset + drift correction
 
-// Apply compensation to timestamp
-uint64_t compensated = timestamp - offset;
+// SECONDARY, on receipt
+uint64_t localBaseTime = mc.baseTime + mc.clockOffset;
 ```
+
+`getCorrectedOffset()` extrapolates drift since the last accepted sample (drift capped at ±100 ppm, elapsed time capped at 10 s) and returns 0 until sync is valid or a warm start has its first confirmation. The older `calculateOffset()` / `applyCompensation()` helpers are not used on the therapy path.
 
 ### Offset Usage
 
 - Positive offset: SECONDARY clock is ahead
 - Negative offset: SECONDARY clock is behind
-- Applied when scheduling motor activation
+- Applied by SECONDARY to each `MC` `baseTime` when scheduling motor activation
 
 ## Timing Constants
 
@@ -384,8 +431,8 @@ From `config.h`:
 | `SYNC_ACQUIRE_INTERVAL_MS` | 70 | PING cadence until clock sync is valid (cold or warm start) |
 | `KEEPALIVE_INTERVAL_MS` | 1000 | PING cadence when idle (1Hz, unified keepalive + clock sync) |
 | `SYNC_ACTIVE_INTERVAL_MS` | 250 | PING cadence during therapy (4Hz) |
-| `KEEPALIVE_TIMEOUT_MS` | 6000 | 6 missed PINGs = connection lost |
-| `SYNC_TIMEOUT_MS` | 2000 | Sync command timeout |
+| `KEEPALIVE_TIMEOUT_MS` | 6000 | 6 s without PRIMARY traffic = connection lost |
+| `SYNC_TIMEOUT_MS` | 2000 | Defined but not referenced anywhere |
 | `SYNC_RTT_QUALITY_THRESHOLD_US` | 60000 | RTT filter threshold (60ms) |
 | `SYNC_OUTLIER_THRESHOLD_US` | 5000 | Offset outlier threshold (5ms) |
 | `SYNC_LUCKY_RTT_MARGIN_US` | 10000 | Lucky-packet gate: accept RTT ≤ minRTT + 10ms |

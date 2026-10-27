@@ -43,7 +43,7 @@ BlueBuzzah uses two synchronized gloves with distinct roles:
 flowchart TB
     subgraph PRIMARY["PRIMARY"]
         P1["Controls therapy timing"]
-        P2["Generates patterns and seeds"]
+        P2["Generates patterns for both gloves"]
         P3["Sends MACROCYCLE commands to SECONDARY"]
         P4["Connects to smartphone app"]
         P5["Measures latency via PING/PONG"]
@@ -59,25 +59,24 @@ flowchart TB
 
 ### Why Two Roles?
 
-**Command-Driven Architecture** eliminates clock drift:
+**Command-Driven Architecture** keeps clock drift from accumulating:
 
 - PRIMARY explicitly commands SECONDARY for every motor activation
-- No reliance on synchronized clocks over 2-hour sessions
+- Every `MC` message carries a fresh clock offset, so clock agreement only has to hold for one macrocycle (a few seconds); PING/PONG keeps tracking offset and drift for the whole session
 - SECONDARY halts immediately if PRIMARY connection lost (safety)
 
 ### Unified Codebase
 
 Both gloves run **identical firmware**:
 
-- Role determined by `settings.json` configuration
-- Same binary flashed to both devices
+- Role stored in `/settings.bin`, set over USB serial with `SET_ROLE` (on v2, holding the USER button at boot forces SECONDARY)
+- Same binary flashed to both devices (one build per board)
 - Role-aware code branches handle differences
 
 ```cpp
-if (deviceConfig.role == DeviceRole::PRIMARY) {
-    runPrimaryLoop();
-} else {
-    runSecondaryLoop();
+if (deviceRole == DeviceRole::PRIMARY) {
+    therapy.setSendMacrocycleCallback(onSendMacrocycle);
+    // ... PRIMARY-only therapy and sync callbacks
 }
 ```
 
@@ -91,11 +90,12 @@ The key challenge: Both hands must feel simultaneous stimulation.
 | -------------------------- | ------------------------------------- |
 | Human perception threshold | 20-40ms                               |
 | vCR therapy requirement    | <50ms                                 |
-| BlueBuzzah (design target) | **<50µs** (re-validation in progress) |
+| BlueBuzzah (default build) | **<300µs** average, <1ms P95 (target; hardware validation pending) |
+| BlueBuzzah (connection-anchor timestamping, v2 only, experimental and off by default) | **<50µs** average, <200µs P95 (target) |
 
-> **Re-baselining**: Earlier "<5ms" / "<1ms" figures were measured against the FreeRTOS tick clock (~976µs quantization, since DWT was never enabled). The system now runs on a 1MHz hardware timebase (TIMER4 + HFXO); accuracy is being re-validated against that timebase — see `SYNC_VALIDATION.md`.
+> **Re-baselining**: Earlier "<5ms" / "<1ms" figures were measured against the FreeRTOS tick clock (~976µs quantization, since DWT was never enabled). The system now runs on a 1MHz hardware timebase (TIMER4 + HFXO on v2, `esp_timer` on v3); accuracy is being re-validated against that timebase — see `SYNC_VALIDATION.md`.
 
-> **PHY-Aware Convergence**: After BLE PHY upgrade (1M → 2M), synchronization converges within ~5 seconds thanks to automatic RTT statistics reset.
+> **PHY-Aware Convergence** (v2): After BLE PHY upgrade (1M → 2M), synchronization reconverges in ~350ms thanks to automatic RTT statistics reset and 70ms PINGs until sync is valid. v3 requests 2M PHY at connect, before sync traffic starts.
 
 ### How Sync Works
 
@@ -116,15 +116,15 @@ The key challenge: Both hands must feel simultaneous stimulation.
    - **Maintenance gates** (post-convergence): lucky-packet selection (RTT near a tracked minimum) plus an innovation gate that hard re-anchors on a persistent step change
 
 3. **Hardware Timebase**
-   - All sync timestamps come from a 1MHz free-running counter (nRF52840 TIMER4 + HFXO crystal), giving true 1µs resolution
-   - PRIMARY schedules local motor activation; delay = measured latency to match SECONDARY timing
-   - PING/PONG runs at 1Hz when idle and 4Hz during therapy for tighter drift tracking
+   - All sync timestamps come from a 1MHz free-running counter, giving true 1µs resolution: nRF52840 TIMER4 + HFXO crystal on v2, `esp_timer_get_time()` on v3
+   - PRIMARY schedules every event at an absolute `baseTime` = now + adaptive lead time (70-150ms from measured RTT; a fixed 50ms until 3 RTT samples are in, which includes the start of each session); SECONDARY converts it to its own clock with the offset carried in the `MC` message
+   - PING/PONG runs every 70ms until sync is valid (~350ms after the gloves connect), then 1Hz when idle and 4Hz during therapy for tighter drift tracking
 
 See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algorithm and quality filtering.
 
 ### MACROCYCLE Command Flow
 
-Therapy is delivered as batched **macrocycles**, not single `BUZZ` commands. PRIMARY computes a whole macrocycle (up to 12 events), schedules them at an absolute future `baseTime`, sends one `MC` message carrying the clock offset, and both gloves fire the same events at the same absolute times. (`BUZZ` is a reserved/unused command type — see the [Synchronization Protocol](Synchronization-Protocol#macrocycle-command).)
+Therapy is delivered as batched **macrocycles**, not single `BUZZ` commands. PRIMARY computes a whole macrocycle (3 patterns × fingers: 12 events on v2, 15 on v3), schedules them at an absolute future `baseTime`, sends one `MC` message carrying the clock offset, and both gloves fire the same events at the same absolute times. (`BUZZ` is a reserved/unused command type — see the [Synchronization Protocol](Synchronization-Protocol#macrocycle-command).)
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {
@@ -156,11 +156,11 @@ sequenceDiagram
     participant P as PRIMARY
     participant S as SECONDARY
 
-    Note over P: Build macrocycle (12 events) at baseTime = now + lead time
+    Note over P: Build macrocycle (12 events v2 / 15 v3) at baseTime = now + lead time
     P->>S: MC:seq|baseTime|clockOffset|...|events
     S->>P: MC_ACK:seq
     Note over S: Apply offset, schedule all events on ActivationQueue
-    Note over P,S: Both gloves fire each event at its absolute scheduled time (<2ms apart)
+    Note over P,S: Both gloves fire each event at its absolute scheduled time (target <300µs apart)
 ```
 
 ## Therapy Patterns
@@ -169,30 +169,35 @@ sequenceDiagram
 
 **Random Permutation (RNDP)**
 
-- Each finger (0-3) activated exactly once per cycle
+- Each finger (0-3 on v2; 0-4 on v3, where 4 is the thumb) activated exactly once per cycle
 - Order randomized using Fisher-Yates shuffle
 - Prevents predictable stimulation patterns
 
 **Sequential**
 
-- Fixed order: Index → Middle → Ring → Pinky
-- Used for testing and comparison studies
+- Fixed order: Index → Middle → Ring → Pinky (→ Thumb on v3)
+- Non-mirrored, SECONDARY runs the reverse order
+- Used by the Gentle profile
+
+**Mirrored**: a random permutation that is always mirrored, whatever the `MIRROR` setting. No built-in profile uses it.
+
+**Jitter** applies to TIME_OFF only: each OFF gets a random offset of up to ±(TIME_ON + TIME_OFF) × JITTER / 2 (±19.6ms at 100/67ms and 23.5%), limited so the gap between bursts never drops below 5ms.
 
 ### Mirroring Modes
 
 | Mode             | Setting         | Behavior                  | Use Case             |
 | ---------------- | --------------- | ------------------------- | -------------------- |
-| **Mirrored**     | `mirror: true`  | Same finger on both hands | Noisy vCR protocol   |
-| **Non-mirrored** | `mirror: false` | Independent sequences     | Regular vCR protocol |
+| **Mirrored**     | `MIRROR:1`      | Same finger on both hands | Noisy vCR protocol   |
+| **Non-mirrored** | `MIRROR:0`      | Independent sequences     | Regular vCR protocol |
 
-**Example Mirrored Cycle**:
+**Example Mirrored Cycle** (v2, 4 fingers):
 
 ```
 PRIMARY:    [2, 0, 3, 1]  (Ring, Index, Pinky, Middle)
 SECONDARY:  [2, 0, 3, 1]  (Same sequence)
 ```
 
-**Example Non-Mirrored Cycle**:
+**Example Non-Mirrored Cycle** (v2, 4 fingers):
 
 ```
 PRIMARY:    [2, 0, 3, 1]  (Ring, Index, Pinky, Middle)
@@ -203,9 +208,9 @@ SECONDARY:  [1, 3, 0, 2]  (Different random sequence)
 
 | Parameter | Default | Range      | Description          |
 | --------- | ------- | ---------- | -------------------- |
-| TIME_ON   | 100ms   | 10-1000ms  | Vibration duration   |
-| TIME_OFF  | 67ms    | 10-1000ms  | Inter-burst interval |
-| JITTER    | 23.5%   | 0-100%     | Timing variation     |
+| TIME_ON   | 100ms   | 50-200ms   | Vibration duration   |
+| TIME_OFF  | 67ms    | 30-200ms   | Inter-burst interval |
+| JITTER    | 0% (Regular), 23.5% (Noisy, Hybrid, Custom) | 0-50% | Random variation of TIME_OFF |
 | SESSION   | 120min  | 1-240min   | Session duration     |
 
 ### Macrocycle Structure
@@ -225,21 +230,23 @@ SECONDARY:  [1, 3, 0, 2]  (Different random sequence)
   'cScaleLabel1': '#fafafa'
 }}}%%
 gantt
-    title Macrocycle Structure (~1.8s total)
-    dateFormat X
-    axisFormat %Lms
+    title Macrocycle Structure (v2 defaults, ~3.3s + lead time)
+    dateFormat x
+    axisFormat %S.%Ls
 
-    section Pattern
-    Buzz 1 (167ms)    :active, b1, 0, 167
-    Buzz 2 (167ms)    :active, b2, 167, 334
-    Buzz 3 (167ms)    :active, b3, 334, 501
-    Relax (668ms)     :done, r1, 501, 1169
-    Relax (668ms)     :done, r2, 1169, 1837
+    section Patterns
+    Pattern 1 (4 × 167ms)   :active, p1, 0, 668
+    Pattern 2 (4 × 167ms)   :active, p2, 668, 1336
+    Pattern 3 (4 × 167ms)   :active, p3, 1336, 2004
+    section Relax
+    Relax (2 × 668ms)       :done, r1, 1937, 3273
 ```
 
-**Timing calculation:**
-- `Buzz = TIME_ON + TIME_OFF = 100ms + 67ms = 167ms`
-- `Relax = 4 × (TIME_ON + TIME_OFF) = 668ms`
+**Timing calculation** (nominal; jitter varies each TIME_OFF):
+- `Burst slot = TIME_ON + TIME_OFF = 100ms + 67ms = 167ms`
+- `Pattern = N × 167ms`, with N = fingers (4 on v2 = 668ms, 5 on v3 = 835ms). The 3 patterns run back-to-back.
+- `Relax = 2 × N × (TIME_ON + TIME_OFF)` = 1336ms on v2, 1670ms on v3. It starts when the last burst ends, so the final TIME_OFF overlaps it.
+- Total per macrocycle: ~3.3s on v2, ~4.1s on v3, plus the scheduling lead time.
 
 ## Therapy Profiles
 
@@ -250,25 +257,20 @@ gantt
 | 1   | Regular vCR | 0%     | No     | Non-mirrored, no jitter                        |
 | 2   | Noisy vCR   | 23.5%  | Yes    | Mirrored, default research protocol            |
 | 3   | Hybrid vCR  | 23.5%  | No     | Non-mirrored with jitter                       |
-| 4   | Custom vCR  | 23.5%  | No     | Variable amplitude & frequency randomization   |
-| 5   | Gentle      | 15%    | Yes    | Lower amplitude, sequential (v2)               |
-| 6   | Quick Test  | 23.5%  | Yes    | 5-minute session for testing (v2)              |
+| 4   | Custom vCR  | 23.5%  | No     | Amplitude randomized 70-100%; the only editable profile |
+| 5   | Gentle      | 15%    | Yes    | Lower amplitude (30-70%), sequential           |
+| 6   | Quick Test  | 23.5%  | Yes    | 5-minute session for testing                   |
 
-### Custom vCR Frequency Randomization
+### Custom vCR Frequency Randomization (not active)
 
-The Custom vCR profile includes motor frequency randomization:
-
-- **Frequency Range**: 210-260 Hz in 5 Hz steps
-- **Timing**: Randomized at the start of each pattern cycle
-- **Per-Finger**: Each finger receives an independent random frequency
-- **Bilateral Sync**: PRIMARY computes per-finger frequencies and encodes them as the `fo` field of each `MC` (macrocycle) event
+The Custom vCR profile sets a frequency-randomization flag (210-260 Hz in 5 Hz steps, per finger, per pattern), and the therapy engine has the code path, but the firmware never enables it. Every burst on every profile runs at 250 Hz.
 
 ### Custom Parameters
 
-Parameters can be adjusted via BLE commands:
+Only the Custom profile can be edited. Load it first (`PROFILE_LOAD:4`), then adjust parameters over BLE (times in ms, jitter in %):
 
 ```
-PROFILE_CUSTOM:ON:0.150:OFF:0.080:JITTER:10
+PROFILE_CUSTOM:ON:150:OFF:80:JITTER:10
 ```
 
 See [BLE Protocol](BLE-Protocol) for complete parameter reference.
@@ -299,34 +301,46 @@ See [BLE Protocol](BLE-Protocol) for complete parameter reference.
 }}}%%
 stateDiagram-v2
     [*] --> IDLE
+    IDLE --> READY: gloves connected
+    READY --> RUNNING: START
     IDLE --> RUNNING: START
     RUNNING --> PAUSED: PAUSE
     PAUSED --> RUNNING: RESUME
-    PAUSED --> IDLE: STOP
-    RUNNING --> IDLE: STOP
+    RUNNING --> STOPPING: STOP / duration reached
+    PAUSED --> STOPPING: STOP
+    STOPPING --> IDLE
+    RUNNING --> CONNECTION_LOST: glove link lost
+    CONNECTION_LOST --> READY: reconnected
 ```
 
 ### Session States
 
-| State    | Description         | Motors | Timer    |
-| -------- | ------------------- | ------ | -------- |
-| IDLE     | No active session   | Off    | Stopped  |
-| RUNNING  | Active therapy      | Active | Running  |
-| PAUSED   | Session paused      | Off    | Frozen   |
-| STOPPING | Cleanup in progress | Off    | Stopping |
+| State    | Description         | Motors | Timer    | LED |
+| -------- | ------------------- | ------ | -------- | --- |
+| IDLE     | No active session   | Off    | Stopped  | Blue, slow breathe |
+| READY    | Gloves connected, no session | Off | Stopped | Green, solid |
+| RUNNING  | Active therapy      | Active | Running  | Green, slow pulse (off with `THERAPY_LED_OFF`) |
+| PAUSED   | Session paused      | Off once the current macrocycle's queued bursts finish | Keeps running (paused time counts toward the session) | Yellow, solid |
+| STOPPING | Transitional; completes to IDLE immediately | Off | Stopped | Yellow, fast blink |
+
+The full state machine has 11 states, including `ERROR`, `LOW_BATTERY`, `CRITICAL_BATTERY`, `CONNECTION_LOST` (purple blink), and `PHONE_DISCONNECTED`. See [BLE Protocol](BLE-Protocol#session-states).
 
 ## Safety Features
 
 ### Connection Monitoring
 
-- **Keepalive (unified PING/PONG)**: PRIMARY sends a PING every 1 second when idle, 4Hz during therapy
-- **Timeout**: SECONDARY halts after 6 seconds without a PING (6 missed)
+- **Keepalive (unified PING/PONG)**: PRIMARY sends a PING every 70ms until clock sync is valid, then every 1 second when idle, 4Hz during therapy
+- **Timeout**: SECONDARY halts after 6 seconds without a PING; during therapy, PRIMARY stops the session after 6 seconds without a PONG
 - **Motor Shutoff**: Immediate motor stop on connection loss
 
 ### Battery Protection
 
-- **Low Battery (<3.4V)**: Warning, therapy continues
-- **Critical Battery (<3.3V)**: Therapy blocked, shutdown
+Same thresholds on both boards (v2 reads a VBAT ADC divider, v3 the DRV2605 VBAT register while motors are idle):
+
+- **Low Battery (<3.4V)**: Logged as `LOW` on the serial console; therapy continues
+- **Critical Battery (<3.3V)**: `SESSION_START` refused with `Battery too low` (PRIMARY's own battery)
+
+The firmware does not stop a running session or shut down on low battery: the periodic battery check only logs, and the `LOW_BATTERY` / `CRITICAL_BATTERY` states are never entered.
 
 ### Error Recovery
 

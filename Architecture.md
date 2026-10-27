@@ -1,9 +1,14 @@
 # Architecture
 
-BlueBuzzah v2 firmware architecture using Clean Architecture principles on Adafruit Feather nRF52840 Express.
+BlueBuzzah firmware architecture using Clean Architecture principles. One codebase builds for two boards:
 
-**Platform**: Arduino C++ with PlatformIO
-**Build System**: PlatformIO with Adafruit nRF52 BSP
+| Board | PlatformIO env | MCU | Motors | BLE stack |
+| ----- | -------------- | --- | ------ | --------- |
+| v2: Adafruit Feather nRF52840 Express | `adafruit_feather_nrf52840` | nRF52840 | 4 | Bluefruit (SoftDevice) |
+| v3: PentaBuzzer (Seeed XIAO ESP32-S3) | `pentabuzzer_esp32s3` | ESP32-S3 | 5 (adds thumb) | NimBLE |
+
+**Platform**: Arduino C++20 with PlatformIO
+**Board selection**: build macro (`BOARD_BLUEBUZZAH_NRF52` / `BOARD_PENTABUZZER_ESP32S3`) set per env in `platformio.ini`; per-board pins and `MAX_ACTUATORS` live in `include/board_config.h`
 
 ## Overview
 
@@ -40,7 +45,7 @@ flowchart TB
     end
     subgraph Application["Application Layer"]
         direction LR
-        AP1["Session Manager"] ~~~ AP2["Profile Manager"] ~~~ AP3["Command Processor"]
+        AP1["State Machine"] ~~~ AP2["Profile Manager"]
     end
     subgraph Domain["Domain Layer"]
         direction LR
@@ -48,11 +53,11 @@ flowchart TB
     end
     subgraph Infrastructure["Infrastructure Layer"]
         direction LR
-        IN1["BLE Service"] ~~~ IN2["Haptic Driver"] ~~~ IN3["Storage"] ~~~ IN4["Battery Monitor"]
+        IN1["BLE Manager"] ~~~ IN2["Haptic Driver"] ~~~ IN3["Storage"] ~~~ IN4["Battery Monitor"]
     end
     subgraph Hardware["Hardware Layer"]
         direction LR
-        HW1["nRF52840"] ~~~ HW2["DRV2605"] ~~~ HW3["TCA9548A"] ~~~ HW4["LRA Motors"]
+        HW1["nRF52840 / ESP32-S3"] ~~~ HW2["DRV2605"] ~~~ HW3["TCA9548A"] ~~~ HW4["LRA Motors"]
     end
     Presentation --> Application --> Domain --> Infrastructure --> Hardware
 ```
@@ -63,26 +68,40 @@ flowchart TB
 
 ```
 BlueBuzzah-Firmware/
-├── platformio.ini              # Build configuration
+├── platformio.ini              # Build envs (one per board + native test envs)
+├── partitions_penta.csv        # v3 flash partition table
+├── deploy.py                   # Interactive dual-glove deployment
 ├── include/
-│   ├── config.h               # Pin definitions, constants
-│   ├── types.h                # Enums, structs
-│   ├── hardware.h             # HapticController, BatteryMonitor
-│   ├── ble_manager.h          # BLE communication
-│   ├── sync_protocol.h        # PING/PONG, clock sync
-│   ├── hires_clock.h          # 1MHz hardware timebase (TIMER4 + HFXO)
-│   ├── radio_anchor.h         # Radio-event anchor timestamping (experimental)
-│   ├── therapy_engine.h       # Pattern generation, execution
+│   ├── board_config.h         # Per-board pins, MAX_ACTUATORS, battery hardware
+│   ├── platform.h             # Critical sections, barriers, reset, RTOS headers
+│   ├── config.h               # Shared constants, BLE/sync tuning, PARAM_* bounds
+│   ├── types.h                # Enums, structs, macrocycle format
+│   ├── internal_messages.h    # Glove-to-glove prefixes the menu must ignore
+│   ├── hardware.h             # HapticController, BatteryMonitor, LEDController
+│   ├── vbat_estimator.h       # Battery voltage from DRV2605 VBAT register (v3)
+│   ├── power_controller.h     # Power switch + deep sleep (v3; no-op on v2)
+│   ├── fs_backend.h           # Filesystem shim
+│   ├── ble_manager.h          # BLEManager API (backend chosen per board)
+│   ├── sync_protocol.h        # PING/PONG, clock sync, MACROCYCLE serialization
+│   ├── hires_clock.h          # 1MHz timebase (TIMER4 + HFXO on v2, esp_timer on v3)
+│   ├── radio_anchor.h         # Radio-event anchor timestamping (experimental, v2 only)
+│   ├── activation_queue.h     # Scheduled motor events for the FreeRTOS motor task
+│   ├── motor_event_buffer.h   # Lock-free staging buffer (BLE callback -> loop)
+│   ├── deferred_queue.h       # ISR-safe work queue
+│   ├── therapy_engine.h       # Pattern generation, macrocycle scheduling
 │   ├── state_machine.h        # Therapy state machine
-│   ├── menu_controller.h      # BLE command parsing
-│   ├── profile_manager.h      # Built-in profiles, storage
+│   ├── menu_controller.h      # Phone/serial command parsing
+│   ├── profile_manager.h      # Built-in profiles, settings storage
 │   └── latency_metrics.h      # Runtime latency measurement
 ├── src/
 │   ├── main.cpp               # Entry point: setup() + loop()
-│   └── [module implementations]
-├── test/                       # Unit tests (Unity framework)
-└── data/
-    └── settings.json          # Device configuration
+│   ├── ble_manager_nrf52.cpp  # Bluefruit backend (v2)
+│   ├── ble_manager_esp32.cpp  # NimBLE backend (v3)
+│   ├── fs_backend_{nrf52,esp32,mock}.cpp       # InternalFS / LittleFS / in-memory
+│   ├── power_controller_{nrf52,esp32}.cpp      # No-op / PentaBuzzer power path
+│   └── [other module implementations]
+├── scripts/                    # package_penta.py (v3 release package)
+└── test/                       # Unit tests (Unity framework)
 ```
 
 ### Module Responsibilities
@@ -90,16 +109,21 @@ BlueBuzzah-Firmware/
 | Module            | Responsibility                | Layer          |
 | ----------------- | ----------------------------- | -------------- |
 | `main.cpp`        | Entry point, boot sequence    | Entry          |
-| `menu_controller` | BLE command processing        | Presentation   |
-| `session_manager` | Session lifecycle             | Application    |
-| `profile_manager` | Therapy parameter management  | Application    |
+| `menu_controller` | Phone (BLE) and serial command processing | Presentation   |
+| `state_machine`   | Therapy state transitions     | Application    |
+| `profile_manager` | Therapy parameter management, settings persistence | Application    |
 | `therapy_engine`  | Pattern generation, execution | Domain         |
 | `sync_protocol`   | PRIMARY-SECONDARY messaging   | Domain         |
-| `hires_clock`     | 1MHz hardware timebase (TIMER4 + HFXO) | Infrastructure |
-| `radio_anchor`    | Radio-event anchor timestamping (experimental) | Infrastructure |
-| `state_machine`   | Therapy state transitions     | Domain         |
-| `ble_manager`     | BLE radio, connections        | Infrastructure |
-| `hardware`        | Motor control, battery, I2C   | Infrastructure |
+| `activation_queue` | Motor event scheduling (FreeRTOS motor task) | Infrastructure |
+| `motor_event_buffer`, `deferred_queue` | Hand-off from BLE callbacks to loop (no I2C in callbacks) | Infrastructure |
+| `hires_clock`     | 1MHz timebase (TIMER4 + HFXO on v2, `esp_timer` on v3) | Infrastructure |
+| `radio_anchor`    | Radio-event anchor timestamping (experimental; inert stubs on v3) | Infrastructure |
+| `latency_metrics` | Runtime latency and sync quality reporting | Infrastructure |
+| `ble_manager_nrf52` / `ble_manager_esp32` | BLE radio, connections (same `BLEManager` API) | Infrastructure |
+| `hardware`        | Motor control, battery, LED, I2C mux | Infrastructure |
+| `vbat_estimator`  | Battery voltage from DRV2605 VBAT register (v3 has no battery ADC) | Infrastructure |
+| `fs_backend_*`    | Filesystem: InternalFS (v2), LittleFS (v3), mock (native) | Infrastructure |
+| `power_controller_*` | Power switch + deep sleep (v3); no-op (v2) | Infrastructure |
 
 ## Role-Based Architecture
 
@@ -107,23 +131,25 @@ Both gloves run **identical firmware** with role-aware behavior.
 
 ### Unified Codebase
 
-Role determined by `settings.json`:
+Role is stored in the binary settings file `/settings.bin` (packed `SettingsData` in `profile_manager.h`) and set over USB serial with `SET_ROLE:PRIMARY` or `SET_ROLE:SECONDARY`:
 
-```json
-// PRIMARY device
-{"deviceRole": "Primary"}
-
-// SECONDARY device
-{"deviceRole": "Secondary"}
+```cpp
+// SettingsData field
+uint8_t role;  // 0=PRIMARY, 1=SECONDARY
 ```
+
+A device with no stored role blocks at boot (orange slow blink) until it receives `SET_ROLE`, then reboots. On v2, holding the USER button (D7) at boot forces SECONDARY.
 
 ### Role Polymorphism
 
+One `loop()` runs on both roles; role-specific work is gated inline:
+
 ```cpp
-if (deviceConfig.role == DeviceRole::PRIMARY) {
-    runPrimaryLoop();
-} else {
-    runSecondaryLoop();
+if (deviceRole == DeviceRole::SECONDARY && ble.isPrimaryConnected()) {
+    // check PRIMARY keepalive
+}
+if (deviceRole == DeviceRole::PRIMARY && ble.isSecondaryConnected() && therapy.isRunning()) {
+    // check SECONDARY keepalive
 }
 ```
 
@@ -134,8 +160,8 @@ if (deviceConfig.role == DeviceRole::PRIMARY) {
 | Advertise BLE          | "BlueBuzzah" name  |
 | Accept connections     | Phone + SECONDARY  |
 | Orchestrate therapy    | Send MACROCYCLE messages |
-| Send PING keepalive    | 1Hz idle / 4Hz therapy |
-| Broadcast parameters   | On profile changes |
+| Send PING keepalive    | 70ms until synced, then 1Hz idle / 4Hz therapy |
+| Relay to SECONDARY     | Session commands, LED/debug setting syncs, calibration buzzes, battery queries (therapy parameters ride in each MACROCYCLE) |
 | Process phone commands | Via MenuController |
 
 ### SECONDARY Responsibilities
@@ -143,10 +169,10 @@ if (deviceConfig.role == DeviceRole::PRIMARY) {
 | Function                    | Description            |
 | --------------------------- | ---------------------- |
 | Scan for PRIMARY            | Connect during boot    |
-| Receive SYNC commands       | START, MACROCYCLE, PING |
-| Execute synchronized buzzes | After command received |
+| Receive SYNC commands       | START, PAUSE, RESUME, STOP, MACROCYCLE, PING |
+| Execute synchronized buzzes | At scheduled absolute time |
 | Monitor keepalive timeout   | 6 seconds              |
-| Safety halt                 | If PRIMARY disconnects |
+| Safety stop                 | If PRIMARY is lost: stop therapy and motors, rescan |
 
 See [System Concepts](System-Concepts) for more on PRIMARY-SECONDARY architecture.
 
@@ -180,10 +206,10 @@ stateDiagram-v2
     [*] --> IDLE
 
     state "Connection" as conn {
-        IDLE --> CONNECTING: POWER_ON
-        CONNECTING --> READY: CONNECTED
-        CONNECTING --> ERROR: ERROR_OCCURRED
-        ERROR --> IDLE: RESET
+        IDLE --> READY: CONNECTED
+        READY --> CONNECTION_LOST: DISCONNECTED
+        CONNECTION_LOST --> READY: CONNECTED
+        CONNECTION_LOST --> IDLE: RECONNECT_FAILED (30s)
     }
 
     state "Active Session" as session {
@@ -191,38 +217,52 @@ stateDiagram-v2
         PAUSED --> RUNNING: RESUME_SESSION
         RUNNING --> STOPPING: STOP_SESSION
         PAUSED --> STOPPING: STOP_SESSION
-        STOPPING --> READY: STOPPED
     }
 
-    state "Battery Management" as battery {
+    state "Rules defined, never triggered" as unused {
+        CONNECTING
+        ERROR
         LOW_BATTERY --> CRITICAL_BATTERY: BATTERY_CRITICAL
-        CRITICAL_BATTERY --> IDLE: FORCED_SHUTDOWN
     }
 
     READY --> RUNNING: START_SESSION
+    IDLE --> RUNNING: START_SESSION
+    STOPPING --> IDLE: STOPPED
+    RUNNING --> CONNECTION_LOST: DISCONNECTED
+    PAUSED --> CONNECTION_LOST: DISCONNECTED
+
+    READY --> PHONE_DISCONNECTED: PHONE_LOST
+    RUNNING --> PHONE_DISCONNECTED: PHONE_LOST
+    PHONE_DISCONNECTED --> READY: PHONE_RECONNECTED (previous state)
+    PHONE_DISCONNECTED --> RUNNING: PHONE_RECONNECTED (previous state)
+
     RUNNING --> LOW_BATTERY: BATTERY_WARNING
     LOW_BATTERY --> RUNNING: BATTERY_OK
-
-    READY --> CONNECTION_LOST: DISCONNECTED
-    RUNNING --> CONNECTION_LOST: DISCONNECTED
-    CONNECTION_LOST --> READY: RECONNECTED
-    CONNECTION_LOST --> IDLE: RECONNECT_FAILED
+    CRITICAL_BATTERY --> IDLE: FORCED_SHUTDOWN
+    ERROR --> IDLE: RESET
 ```
+
+Notes (`src/state_machine.cpp`, `src/main.cpp`):
+
+- A session that ends (STOP or duration reached) fires `STOP_SESSION` then `STOPPED`, landing in IDLE. `loop()` then promotes IDLE to READY with `CONNECTED` while the peer glove is still sending keepalives.
+- CONNECTION_LOST returns to READY when the link comes back (`CONNECTED`), or drops to IDLE after `CONNECTION_LOST_TIMEOUT_MS` (30s) without peer traffic. Scanning/advertising for the peer continues either way.
+- `PHONE_DISCONNECTED` is PRIMARY-only and informational; `PHONE_RECONNECTED` restores the previous state.
+- CONNECTING, ERROR, LOW_BATTERY and CRITICAL_BATTERY have transition rules (`BATTERY_*` and `ERROR_OCCURRED` from any state, `RESET`/`FORCED_SHUTDOWN` to IDLE) but no firmware code fires those triggers. Critical battery is enforced instead by `SESSION_START` being refused with `Battery too low`.
 
 ### State Descriptions
 
 | State              | Value | Description                  |
 | ------------------ | ----- | ---------------------------- |
 | IDLE               | 0     | No active session            |
-| CONNECTING         | 1     | Establishing BLE             |
+| CONNECTING         | 1     | Establishing BLE (not currently entered) |
 | READY              | 2     | Connected, ready for therapy |
 | RUNNING            | 3     | Active therapy session       |
 | PAUSED             | 4     | Session paused               |
 | STOPPING           | 5     | Session ending               |
-| ERROR              | 6     | Error condition              |
-| LOW_BATTERY        | 7     | Battery < 20%                |
-| CRITICAL_BATTERY   | 8     | Battery < 5%                 |
-| CONNECTION_LOST    | 9     | BLE lost                     |
+| ERROR              | 6     | Error condition (not currently entered) |
+| LOW_BATTERY        | 7     | Battery low (not currently entered) |
+| CRITICAL_BATTERY   | 8     | Battery critical (not currently entered) |
+| CONNECTION_LOST    | 9     | PRIMARY-SECONDARY link lost  |
 | PHONE_DISCONNECTED | 10    | Phone BLE lost (PRIMARY)     |
 
 ## Design Patterns
@@ -230,36 +270,36 @@ stateDiagram-v2
 ### Strategy Pattern (Pattern Generators)
 
 ```cpp
-class PatternGenerator {
-public:
-    virtual Pattern generate(const PatternConfig& config) = 0;
-};
-
-class RandomPermutationGenerator : public PatternGenerator {
-    Pattern generate(const PatternConfig& config) override;
-};
+// TherapyEngine::generateNextPattern() picks a generator by PatternType
+switch (_patternType) {
+    case PatternType::RNDP:       _currentPattern = generateRandomPermutation(...); break;
+    case PatternType::SEQUENTIAL: _currentPattern = generateSequentialPattern(...); break;
+    case PatternType::MIRRORED:   _currentPattern = generateMirroredPattern(...);   break;
+}
 ```
 
 ### Observer Pattern (State Changes)
 
 ```cpp
-void onStateChange(TherapyState from, TherapyState to) {
-    ledController.setTherapyState(to);
+void onStateChange(const StateTransition& transition) {
+    // LED pattern per transition.toState, e.g.
+    led.setPattern(Colors::BLUE, LEDPattern::BREATHE_SLOW);
 }
 
-stateMachine.setCallback(onStateChange);
+stateMachine.onStateChange(onStateChange);
 ```
 
 ### Dependency Injection
 
 ```cpp
-TherapyEngine engine(hardware, stateMachine);  // Dependencies injected
+menu.begin(&therapy, &battery, &haptic, &stateMachine, &profiles, &ble);  // Dependencies injected
+therapy.setSendMacrocycleCallback(onSendMacrocycle);                       // Engine wired via callbacks
 ```
 
-### Factory Pattern (Profiles)
+### Profile Loading
 
 ```cpp
-TherapyConfig profile = ProfileFactory::createProfile("noisy_vcr");
+profiles.loadProfileByName("noisy_vcr");
 ```
 
 ## Hardware Abstraction
@@ -267,14 +307,17 @@ TherapyConfig profile = ProfileFactory::createProfile("noisy_vcr");
 ### Haptic Controller Architecture
 
 ```
-[HardwareController]
+[HapticController]
     └── I2C Bus (Wire @ 400kHz)
         └── TCA9548A Multiplexer (0x70)
             ├── Port 0: DRV2605 (Index)   @ 0x5A
             ├── Port 1: DRV2605 (Middle)  @ 0x5A
             ├── Port 2: DRV2605 (Ring)    @ 0x5A
-            └── Port 3: DRV2605 (Pinky)   @ 0x5A
+            ├── Port 3: DRV2605 (Pinky)   @ 0x5A
+            └── Port 4: DRV2605 (Thumb)   @ 0x5A   (v3 only)
 ```
+
+Mux channel = finger index (`MAX_ACTUATORS` is 4 on v2, 5 on v3). On v3, GPIO1 is the shared enable for all DRV2605s and the mux reset: toggling it resets every driver register. v3 motor ports are silk-labeled in reverse (firmware finger N drives the port labeled 5 − N).
 
 ### DRV2605 Configuration
 
@@ -320,28 +363,29 @@ void configureDRV2605(Adafruit_DRV2605& driver) {
 }}}%%
 sequenceDiagram
     participant U as User/App
-    participant P as Protocol Handler
-    participant SM as Session Manager
+    participant MC as MenuController
     participant TE as Therapy Engine
+    participant AQ as ActivationQueue (motor task)
     participant H as Haptic Controller
 
-    U->>P: START_SESSION
-    P->>SM: startSession()
-    SM->>TE: startSession(config)
+    U->>MC: SESSION_START
+    MC->>TE: startSession(duration, pattern, timeOn, timeOff, ...)
+    MC->>MC: transition(START_SESSION), send START_SESSION to SECONDARY
+    MC->>U: SESSION_STATUS:RUNNING
 
-    loop Until Session Complete
-        TE->>TE: Generate pattern
-        loop For each finger
-            TE->>H: buzzFinger(finger, amplitude)
-            TE->>TE: Wait TIME_ON
-            TE->>H: stopFinger(finger)
-            TE->>TE: Wait TIME_OFF
+    loop Until session duration reached
+        TE->>TE: generateMacrocycle() (3 patterns)
+        TE->>TE: Send MACROCYCLE to SECONDARY
+        TE->>AQ: Schedule each event at baseTime + delta
+        loop Each scheduled event
+            AQ->>H: activate(finger, amplitude)
+            AQ->>H: deactivate(finger) after TIME_ON
         end
+        TE->>TE: Relax wait
     end
 
-    TE->>SM: Session complete
-    SM->>P: SessionInfo
-    P->>U: SUCCESS
+    TE->>TE: stop()
+    Note over MC,TE: loop() fires STOP_SESSION + STOPPED (FSM to IDLE)
 ```
 
 ### Bilateral Synchronization Flow
@@ -378,7 +422,7 @@ sequenceDiagram
     participant SS as SECONDARY Sync
     participant SE as SECONDARY Engine
 
-    PE->>PS: Build macrocycle (up to 12 events)
+    PE->>PS: Build macrocycle (up to 3 × MAX_ACTUATORS events: 12 on v2, 15 on v3)
     PS->>SS: MACROCYCLE(baseTime, clockOffset, events[finger, amplitude, freqOffset])
     SS->>PS: MACROCYCLE_ACK
     SS->>SE: Schedule all events on ActivationQueue
@@ -427,16 +471,17 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 ### Hierarchical Error Responses
 
-**Level 1: Fatal Errors** (Halt with LED indicator)
+**Level 1: Boot Errors** (LED indicator)
 
-- Boot sequence failure
-- I2C initialization failure
-- Keepalive timeout
+- No stored role: blocks with orange slow blink until `SET_ROLE` arrives over serial
+- Hardware (I2C/haptic) or BLE initialization failure: red slow blink, boot continues
+- v3 motor presence check finds fewer than 4 motors: red double blink for 5s, boot continues
 
-**Level 2: Recoverable Errors** (Log + Continue)
+**Level 2: Recoverable Errors** (Stop or log, then continue)
 
-- SYNC command timeout
-- Battery query timeout
+- Keepalive timeout: stop therapy and motors, then reconnect (see below)
+- BLE link drop: stop therapy on both gloves
+- SECONDARY battery query timeout: log, report SECONDARY battery as 0
 
 **Level 3: User Errors** (BLE Error Response)
 
@@ -448,21 +493,30 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 | Operation     | Timeout | Failure Action    |
 | ------------- | ------- | ----------------- |
-| Boot sequence | 30s     | Red LED, halt     |
-| BLE scan      | 30s     | Red LED, halt     |
-| Keepalive     | 6s      | Reconnect attempt |
-| SYNC command  | 10s     | Log warning       |
+| Boot window (PRIMARY) | 30s | If SECONDARY connected and no phone, auto-start therapy |
+| BLE scan (SECONDARY) | None | Scans until PRIMARY found |
+| IDENTIFY after connect | 1s | Classify connection as phone |
+| Keepalive (SECONDARY) | 6s | Stop therapy, CONNECTION_LOST, restart scan |
+| Keepalive (PRIMARY, during therapy) | 6s | Send STOP_SESSION, stop therapy and motors |
+| BLE supervision | 6s | Link drop, stop therapy on both gloves |
+| CONNECTION_LOST | 30s | Return to IDLE (reconnect continues) |
+| SESSION_START before sync converged | 10s after SECONDARY connects | Start anyway with degraded timing (until then `Sync not ready`) |
+| SECONDARY battery query | 1s | Report 0 |
 
 ## Hardware Reference
 
 ### Pin Assignments
 
-| Function    | Pin | Notes           |
-| ----------- | --- | --------------- |
-| I2C SDA     | 26  | Data line       |
-| I2C SCL     | 27  | Clock line      |
-| Battery ADC | A6  | Voltage divider |
-| NeoPixel    | D8  | Onboard RGB LED |
+| Function    | v2 (Feather nRF52840) | v3 (XIAO ESP32-S3) | Notes           |
+| ----------- | --------------------- | ------------------ | --------------- |
+| I2C SDA     | 22 (`PIN_WIRE_SDA`)   | GPIO5              | Data line       |
+| I2C SCL     | 23 (`PIN_WIRE_SCL`)   | GPIO6              | Clock line      |
+| Battery     | A6 (ADC, divider)     | none               | v3 reads DRV2605 VBAT register (0x21) |
+| NeoPixel    | D8                    | GPIO4              | RGB status LED  |
+| USER button | D7                    | none               | Held at boot forces SECONDARY |
+| Driver enable | none                | GPIO1              | Shared DRV2605 EN + mux reset |
+| Power switch | none                 | GPIO3              | Slide switch, deep sleep when off |
+| USB power detect | none             | GPIO2              |                 |
 
 ### I2C Address Map
 
@@ -476,19 +530,21 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 | Voltage  | Status   | Action          |
 | -------- | -------- | --------------- |
 | >3.4V    | Good     | Full operation  |
-| <3.4V    | Low      | Warning state   |
-| <3.3V    | Critical | Therapy blocked |
+| <3.4V    | Low      | Reported as low (no state change) |
+| <3.3V    | Critical | `SESSION_START` refused |
 
 ### Timing Constants
 
 | Constant           | Value | Description                     |
 | ------------------ | ----- | ------------------------------- |
-| Boot timeout       | 30s   | Max boot time                   |
+| Boot window        | 30s   | PRIMARY waits for phone before auto-start (`STARTUP_WINDOW_MS`) |
+| Sync acquire       | 70ms  | PING cadence until clock sync is valid (`SYNC_ACQUIRE_INTERVAL_MS`) |
 | Sync/keepalive (idle)    | 1s    | Unified PING/PONG (clock sync + keepalive) |
 | Sync/keepalive (therapy) | 250ms (4Hz) | Higher-cadence sync during therapy |
 | Keepalive timeout  | 6s    | 6 missed = lost                 |
-| Timebase resolution | 1µs  | 1MHz hardware counter (TIMER4 + HFXO) |
-| BLE interval       | 7.5ms | Requested connection interval   |
+| Connection lost    | 30s   | CONNECTION_LOST → IDLE without peer traffic (`CONNECTION_LOST_TIMEOUT_MS`) |
+| Timebase resolution | 1µs  | 1MHz counter (TIMER4 + HFXO on v2, `esp_timer` on v3) |
+| BLE interval       | 7.5–10ms | Requested glove-link interval (phone link: 30–50ms) |
 | BLE interval warn  | >12ms | Warning if negotiated too high  |
 | Default TIME_ON    | 100ms | Burst duration                  |
 | Default TIME_OFF   | 67ms  | Inter-burst interval            |
@@ -496,23 +552,22 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 ## Build Commands
 
 ```bash
-# Build firmware
-pio run
+# Build firmware (v2 / v3)
+pio run -e adafruit_feather_nrf52840
+pio run -e pentabuzzer_esp32s3
 
 # Upload to device
-pio run -t upload
-
-# Upload LittleFS filesystem
-pio run -t uploadfs
+pio run -e <env> -t upload
 
 # Serial monitor
 pio device monitor
 
-# Run unit tests
+# Run unit tests (4-actuator / 5-actuator)
 pio test -e native
+pio test -e native_penta
 
 # Clean build
-pio run -t clean
+pio run -e <env> -t clean
 ```
 
 ## Related Documentation

@@ -1,6 +1,6 @@
 # BlueBuzzah Firmware Wiki
 
-Technical documentation for the BlueBuzzah v2 bilateral haptic therapy gloves implementing vibrotactile Coordinated Reset (vCR) therapy.
+Technical documentation for the BlueBuzzah bilateral haptic therapy gloves implementing vibrotactile Coordinated Reset (vCR) therapy. One firmware codebase supports two hardware generations: v2 (Adafruit Feather nRF52840, 4 motors) and v3 (PentaBuzzer, Seeed XIAO ESP32-S3, 5 motors).
 
 ## Quick Navigation
 
@@ -21,7 +21,7 @@ Technical documentation for the BlueBuzzah v2 bilateral haptic therapy gloves im
 
 ### Hardware
 
-- [Boot Sequence](Boot-Sequence) - 30-second connection window and LED indicators
+- [Boot Sequence](Boot-Sequence) - Startup, 30-second phone window, and LED indicators
 - Calibration - Motor testing and intensity tuning _(coming soon)_
 
 ### Reference
@@ -64,20 +64,34 @@ flowchart LR
     Phone <--"BLE"--> Primary <--"BLE"--> Secondary
 ```
 
-Both gloves run **identical firmware**. Role is configured via `settings.json` stored in LittleFS flash.
+Both gloves run **identical firmware**. Role is set over USB serial (`SET_ROLE`, normally by the Updater) and persisted in `/settings.bin` in LittleFS flash.
 
 ## Key Specifications
 
+### Hardware Generations
+
+| Specification           | v2                                                 | v3 (PentaBuzzer)                                        |
+| ----------------------- | -------------------------------------------------- | ------------------------------------------------------- |
+| **Board**               | Adafruit Feather nRF52840 Express                  | Seeed XIAO ESP32-S3                                     |
+| **PlatformIO env**      | `adafruit_feather_nrf52840`                        | `pentabuzzer_esp32s3`                                   |
+| **Framework / BLE stack** | Arduino, Adafruit nRF52 BSP (Bluefruit)          | Arduino ESP32 (pioarduino), NimBLE-Arduino              |
+| **Haptic Drivers**      | 4x DRV2605 via TCA9548A I2C mux                    | 5x DRV2605 via TCA9548A I2C mux                         |
+| **Motors**              | 4 LRA (index, middle, ring, pinky)                 | 5 LRA (adds thumb on finger index 4)                    |
+| **Battery Sense**       | VBAT ADC (voltage divider)                         | DRV2605 VBAT register (no ADC divider)                  |
+| **User Button**         | Yes (hold at boot to force SECONDARY)              | No                                                      |
+| **Sync Timebase**       | 1MHz TIMER4 + HFXO crystal                         | `esp_timer` (1µs resolution)                            |
+| **Flashing (Updater)**  | Nordic DFU over USB serial                         | espflash over USB serial                                |
+| **`INFO` / advert ID**  | `HW:v2`, manufacturer data version byte `0x02`     | `HW:v3`, manufacturer data version byte `0x03`          |
+
+Board differences live in `include/board_config.h`, selected by the `BOARD_BLUEBUZZAH_NRF52` / `BOARD_PENTABUZZER_ESP32S3` build macro. On v3 the motor JST ports are silk-labeled 1-5 in reverse of firmware channels: firmware finger N drives the port labeled 5 − N.
+
+### Common to Both
+
 | Specification           | Value                                                  |
 | ----------------------- | ------------------------------------------------------ |
-| **Platform**            | Adafruit Feather nRF52840 Express                      |
-| **Build System**        | PlatformIO with Adafruit nRF52 BSP                     |
 | **BLE Service**         | Nordic UART Service (NUS)                              |
-| **Haptic Drivers**      | 4x DRV2605 per glove via TCA9548A I2C mux              |
-| **Motors**              | 4 LRA actuators per glove (index, middle, ring, pinky) |
-| **Sync Accuracy**       | Sub-5ms bilateral synchronization                      |
-| **Connection Interval** | 7.5-10ms requested (verified at connect)               |
-| **Firmware Version**    | 2.0.0                                                  |
+| **Sync Accuracy**       | Target <300µs average skew, pending hardware validation (see [System Concepts](System-Concepts#synchronization-accuracy)) |
+| **Connection Interval** | 7.5-10ms glove link, 30-50ms phone link (verified at connect) |
 
 ## Core Concepts
 
@@ -85,7 +99,7 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 
 - **PRIMARY**: Controls therapy timing, connects to smartphone and SECONDARY
 - **SECONDARY**: Follows PRIMARY commands for synchronized bilateral stimulation
-- Both devices advertise as "BlueBuzzah" - role determined by configuration
+- Only PRIMARY advertises (as "BlueBuzzah"); SECONDARY scans for that name and connects to it
 
 ### vCR Therapy Patterns
 
@@ -98,33 +112,35 @@ Both gloves run **identical firmware**. Role is configured via `settings.json` s
 
 - Command-driven architecture - PRIMARY sends batched MACROCYCLE messages
 - PING/PONG latency measurement with EMA smoothing
-- Hardware timer scheduling for sub-5ms bilateral accuracy
+- Microsecond hardware timebase for scheduling (target <300µs bilateral skew)
 
 ## Boot Sequence Summary
 
-| Phase               | Duration      | LED Indicator    |
-| ------------------- | ------------- | ---------------- |
-| BLE Initialization  | 1-2s          | Rapid blue flash |
-| Connection Wait     | 0-30s         | Rapid blue flash |
-| SECONDARY Connected | Instant       | 5x green flash   |
-| Waiting for Phone   | Until timeout | Slow blue flash  |
-| Ready               | Indefinite    | Solid green      |
-| Boot Failed         | Indefinite    | Slow red flash   |
+| Phase                        | Duration                 | LED Indicator                                   |
+| ---------------------------- | ------------------------ | ----------------------------------------------- |
+| LED / profile init           | Brief                    | Blue, fast blink                                |
+| Role not set                 | Until `SET_ROLE`         | Orange, slow blink                              |
+| Hardware init                | Brief                    | Cyan, fast blink (red double blink for 5s if motors are missing) |
+| Waiting for the other glove  | Indefinite (no timeout)  | Blue, slow breathe                              |
+| Gloves connected             | Instant                  | Solid green, plus a short index-finger buzz     |
+| PRIMARY waiting for phone    | Up to 30s                | Solid green; therapy auto-starts if no phone connects (green slow pulse) |
+| BLE init failed              | Indefinite               | Red, slow blink                                 |
 
 ## BLE Command Categories
 
 | Category    | Commands                                                                             | Description                   |
 | ----------- | ------------------------------------------------------------------------------------ | ----------------------------- |
 | Device Info | `INFO`, `BATTERY`, `PING`                                                            | Device status and diagnostics |
-| Profiles    | `PROFILE_LIST`, `PROFILE_LOAD`, `PROFILE_GET`, `PROFILE_CUSTOM`                      | Therapy configuration         |
+| Profiles    | `PROFILE_LIST`, `PROFILE_LOAD`, `PROFILE_GET`, `PROFILE_CUSTOM`, `PARAM_SET`         | Therapy configuration (only Custom is editable) |
 | Session     | `SESSION_START`, `SESSION_PAUSE`, `SESSION_RESUME`, `SESSION_STOP`, `SESSION_STATUS` | Therapy control               |
 | Calibration | `CALIBRATE_START`, `CALIBRATE_BUZZ`, `CALIBRATE_STOP`                                | Motor testing                 |
-| System      | `HELP`, `RESTART`, `PARAM_SET`                                                       | System operations             |
+| System      | `HELP`, `RESTART`, `THERAPY_LED_OFF`, `DEBUG`                                        | System operations             |
+| Debug       | `TEST`, `STOP`                                                                       | Hardware test (no response; not for app use) |
 
 See [BLE Protocol](BLE-Protocol) for complete command reference.
 
 ## Quick Links
 
 - **Source Code**: `BlueBuzzah-Firmware/` repository
-- **Hardware Docs**: `include/config.h` for pin definitions
+- **Hardware Docs**: `include/board_config.h` for per-board pins and capabilities, `include/config.h` for shared constants
 - **Profiles**: 6 built-in profiles (Regular, Noisy, Hybrid, Custom vCR + Gentle, Quick Test)

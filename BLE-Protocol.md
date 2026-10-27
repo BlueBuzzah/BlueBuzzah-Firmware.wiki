@@ -2,7 +2,7 @@
 
 **This page is the formal source of truth for the BlueBuzzah phone↔firmware BLE protocol.**
 
-Every command syntax, response format, parameter range, and error string below is verified against the firmware implementation (`src/menu_controller.cpp`, `src/ble_manager.cpp`, `src/profile_manager.cpp` @ firmware v2.0.0, verified 2026-07-13 against `fix/phone-integration-gaps`). Where the implementation has a known defect, it is documented inline rather than papered over — the protocol describes what the firmware *does*, not what it was meant to do.
+Every command syntax, response format, parameter range, and error string below is verified against the firmware implementation (`src/menu_controller.cpp`, `src/ble_manager_nrf52.cpp` / `src/ble_manager_esp32.cpp`, `src/profile_manager.cpp`). Where the implementation has a known defect, it is documented inline rather than papered over — the protocol describes what the firmware *does*, not what it was meant to do.
 
 > [!IMPORTANT]
 > **Contract change policy:** any firmware change to a command, response, error string, or parameter range MUST update this page in the same PR — and the BuzzahBuddy app's `MockBluetoothService` must be updated to match byte-for-byte. The mock is the app's de-facto firmware; divergence here is how integration defects happen.
@@ -40,7 +40,7 @@ flowchart LR
 ```
 
 > [!NOTE]
-> Connect **only to PRIMARY**. Both roles advertise/carry the name `BlueBuzzah` (`BLE_NAME`, `config.h`), but SECONDARY never advertises for phones — it runs as a BLE central and connects to PRIMARY itself. PRIMARY accepts 2 peripheral connections (phone + SECONDARY) and distinguishes them by an `IDENTIFY:SECONDARY` handshake within 1000&nbsp;ms of connect; an unidentified connection defaults to PHONE. A phone app may optionally send `IDENTIFY:PHONE` immediately after connecting to skip the 1000&nbsp;ms wait (handled explicitly, no response sent). An `IDENTIFY:*` message arriving after the connection is already classified is consumed silently — it never produces an `ERROR` reply. The reference app (BuzzahBuddy) sends `IDENTIFY:PHONE` on every connect.
+> Connect **only to PRIMARY**. Both roles advertise/carry the name `BlueBuzzah` (`BLE_NAME`, `config.h`), but SECONDARY never advertises for phones — it runs as a BLE central and connects to PRIMARY itself. PRIMARY accepts 2 peripheral connections (phone + SECONDARY) and distinguishes them by an `IDENTIFY:SECONDARY` handshake within 1000&nbsp;ms of connect; an unidentified connection defaults to PHONE. A phone app may optionally send `IDENTIFY:PHONE` immediately after connecting to skip the 1000&nbsp;ms wait (handled explicitly, no response sent). An `IDENTIFY:*` message arriving after the connection is already classified is consumed silently — it never produces an `ERROR` reply. One exception: a late `IDENTIFY:SECONDARY` on a link already classified as PHONE, while no SECONDARY is connected, reclassifies that link as the SECONDARY (glove interval restored, sync starts). This recovers a glove whose handshake missed the 1000&nbsp;ms window. The reference app (BuzzahBuddy) sends `IDENTIFY:PHONE` on every connect.
 
 ### Link Parameters
 
@@ -49,7 +49,7 @@ flowchart LR
 | ATT MTU | **200 bytes** (`BLE_MTU`). Only the GATT client can start the exchange: the SECONDARY requests it on connect; a phone must request it (iOS does automatically, Android apps must call `requestMtu`) or the link stays at 23 | `ble_manager_*.cpp` `BLEManager::begin()` / `_onCentralConnect` |
 | Connection interval | 7.5–10 ms on the glove link; once a phone is identified the PRIMARY requests **30–50 ms** for it | `config.h` `BLE_INTERVAL_MIN/MAX_MS`, `BLE_PHONE_INTERVAL_MIN/MAX_UNITS` |
 | Advertising | continuous; NUS UUID in the primary advertising packet (scan-response fallback if full); device name in scan response; restart on disconnect. 20–152.5 ms while the SECONDARY slot is free, **500 ms** while the SECONDARY is connected (only the phone slot is open) | `ble_manager_*.cpp` `setupAdvertising()` / `updateAdvertisingInterval()` |
-| Authentication | **none** — any phone in range may connect and issue commands | (`BLE_AUTH_TOKEN` in `config.h` is dead code) |
+| Authentication | **none** — any phone in range may connect and issue commands | (no authentication code in the firmware) |
 
 ## Message Format
 
@@ -64,7 +64,7 @@ Parsing rules (from `MenuController::parseCommand`):
 - **Only `\x04` (EOT) terminates a message over BLE** — the firmware buffers incoming bytes until it sees EOT. `\r` bytes are stripped as received; `\n` is stored verbatim and is **not** a wire-level terminator (a client sending `\n` without `\x04` will hang the command until buffer overflow). Once a complete message is received, the parser additionally treats `\n`/`\r` as end-of-command when tokenizing.
 - Command and arguments are split on `:` (colon). Colons cannot appear inside argument values.
 - The command token is case-insensitive (uppercased by firmware); **argument values are not**, with these exceptions matched case-insensitively: booleans (`true`/`false` where noted), `TYPE` values (`LRA`/`ERM`), and `PATTERN` values (lowercased on store).
-- Limits: command ≤ 31 chars; ≤ 16 arguments of ≤ 63 chars each; whole message ≤ 511 bytes (512-byte RX buffer, `MESSAGE_BUFFER_SIZE`/`RX_BUFFER_SIZE`, `config.h`). **On RX-buffer overflow the entire message is silently discarded** — no error is returned; the app-side command will simply time out.
+- Limits: command ≤ 31 chars; ≤ 16 arguments of ≤ 63 chars each (longer tokens are truncated, extra arguments ignored); whole message ≤ 255 bytes. Menu commands are copied into a 4-slot queue of 256-byte entries (`MENU_CMD_MAX_LEN`, `main.cpp`) and run from `loop()`. **A longer command is silently discarded** — at the menu queue for 256–511 bytes, at the 512-byte RX buffer (`RX_BUFFER_SIZE`, `config.h`) beyond that — and so is a command that arrives while 4 are still queued. No error is returned; the app-side command will simply time out.
 
 ### Responses (Glove → App)
 
@@ -72,13 +72,14 @@ Parsing rules (from `MenuController::parseCommand`):
 CMD:COMMAND_NAME\nKEY1:VALUE1\nKEY2:VALUE2\n\x04
 ```
 
-- `KEY:VALUE` lines separated by `\n`; a single trailing `\x04` terminates the response. Each line ≤ 127 chars.
+- `KEY:VALUE` lines separated by `\n`; a trailing `\x04` terminates the response. Each line ≤ 127 chars.
+- **Every reply is queued with two EOT bytes** (`\n\x04\x04`): `MenuController::sendResponse` appends one and the BLE TX queue (`enqueueTx`) appends another, and both are transmitted. A client that splits the stream on EOT should expect an empty frame after each reply and ignore it.
 - **Every reply starts with `CMD:<COMMAND_NAME>`**, the uppercased command it answers (including errors, unknown commands, and deferred `INFO`/`BATTERY` replies). With no request IDs this is how a client tells a late reply to an earlier command from the one it is waiting for. Only a message that fails to parse at all gets an `ERROR` with no `CMD` line. Firmware before this field omitted it; clients should fall back to key matching when it is absent. **The examples below omit the `CMD` line for brevity.**
 - Errors: `CMD:<COMMAND_NAME>\nERROR:<description>` followed by `\x04`. See [Error Strings](#error-strings).
 - Booleans are emitted as lowercase `true`/`false`. Floats use fixed decimals as specified per command.
 
 > [!NOTE]
-> **TX size limit — 511 bytes, chunked over notifications.** `BLEManager::enqueueTx` rejects any message ≥ `MESSAGE_BUFFER_SIZE − 1` (511 bytes, `config.h`) and the menu layer ignores the failure — a response that size is silently dropped. Everything under that limit is queued and sent as one or more BLE notification packets: each notification carries one ATT packet of at most MTU − 3 bytes (and at most `BLE_CHUNK_SIZE`, 100 bytes, on v3), so a long response — `HELP` (~400 bytes) is the common case — arrives as **multiple notification packets on the RX characteristic**, and every response does on a link left at the default 23-byte MTU. Clients **MUST concatenate incoming notification payloads and wait for the trailing `\x04` (EOT)** before parsing; treating each notification as a complete response will truncate multi-packet replies.
+> **TX size limit — ~510 bytes, chunked over notifications.** Responses are built in a 512-byte buffer (`RESPONSE_BUFFER_SIZE`, `menu_controller.h`); a line that would overflow it is skipped, so an oversized response arrives with its trailing lines missing rather than being dropped. Responses are queued and sent as one or more BLE notification packets: each notification carries one ATT packet of at most MTU − 3 bytes (and at most `BLE_CHUNK_SIZE`, 100 bytes, on v3), so a long response — `HELP` (~400 bytes) is the common case — arrives as **multiple notification packets on the RX characteristic**, and every response does on a link left at the default 23-byte MTU. Clients **MUST concatenate incoming notification payloads and wait for the trailing `\x04` (EOT)** before parsing; treating each notification as a complete response will truncate multi-packet replies.
 
 > [!NOTE]
 > **There are no unsolicited firmware→phone messages.** Battery warnings, session completion, secondary-glove loss, and error states are only observable by polling — and only `SESSION_STATUS` exposes the full state (see [Session States](#session-states)). Every response is a direct reply to a phone command.
@@ -93,10 +94,10 @@ CMD:COMMAND_NAME\nKEY1:VALUE1\nKEY2:VALUE2\n\x04
 | Parameter Adjustment | PARAM_SET                                                                  | 1      |
 | Calibration          | CALIBRATE_START, CALIBRATE_BUZZ, CALIBRATE_STOP                            | 3      |
 | System               | HELP, RESTART, THERAPY_LED_OFF, DEBUG                                      | 4      |
-| Debug (undocumented before v2 spec) | TEST, STOP                                                  | 2      |
+| Debug (bare, no response) | TEST, STOP                                                            | 2      |
 | **Total**            |                                                                            | **22** |
 
-See [Known Defects](#known-defects) for the remaining open issues (none currently affect a specific command's request/response shape).
+See [Known Defects](#known-defects) for the remaining open issues (two touch responses: the double EOT on every reply, and `ELAPSED` advancing while paused).
 
 ## Command Reference
 
@@ -106,7 +107,7 @@ Device identity, battery, and coarse status. No arguments.
 
 ```
 Send: INFO\x04
-Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:2.0.0\nHW:v2\nMOTORS:4\nPROFILE:1:regular_vcr\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
+Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:<version>\nHW:v2\nMOTORS:4\nPROFILE:1:regular_vcr\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
 ```
 
 - `HW:<gen>` — hardware generation (`HW_VERSION_STRING`, `board_config.h`): `v2` (Feather nRF52840) or `v3` (XIAO ESP32-S3). This is the authoritative board identifier for apps — use it (not `MOTORS`) to distinguish hardware generations. The same generation is also broadcast pre-connect in the advertisement's manufacturer data: company ID `0xFFFF` (little-endian) + `'B'` + version byte (`0x02`/`0x03`), see `BLE_MFG_DATA_INIT` in `config.h`.
@@ -174,7 +175,7 @@ Recv: TYPE:LRA\nFREQ:250\nON:100.0\nOFF:67.0\nSESSION:120\nAMPMIN:100\nAMPMAX:10
 ```
 
 - `ON`/`OFF` are **milliseconds** (`%.1f`), `SESSION` is minutes, `JITTER` is percent (`%.1f`), `MIRROR` is `0`/`1`.
-- `FINGERS` is emitted **last**, after `JITTER`. It reports the profile's `numFingers`, not the board's motor count — use `INFO`'s `MOTORS` field for the hardware maximum.
+- `FINGERS` is emitted **last**, after `JITTER`. It reports the profile's `numFingers`, not the board's motor count — use `INFO`'s `MOTORS` field for the hardware maximum. Built-in profiles default it to the board's motor count, so it reads `FINGERS:5` on v3.
 - Errors: `ERROR:Profile manager not available` · `ERROR:No profile loaded`
 
 ### PROFILE_CUSTOM
@@ -215,7 +216,7 @@ Recv: SESSION_STATUS:RUNNING\nELAPSED:0\nTOTAL:7200\n\x04
 
 - `TOTAL` is the session length in seconds from the active profile (correct for Custom); `ELAPSED` is always 0 here.
 - Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Battery too low` (PRIMARY battery critical) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses.
-- Pattern mapping nuance: the engine maps `PATTERN` `rndp`→RNDP and `sequential`→SEQUENTIAL; a profile with `PATTERN:mirrored` runs as **RNDP** (mirroring is governed solely by the separate `MIRROR` flag).
+- Pattern mapping nuance: the engine maps `PATTERN` `rndp`→RNDP, `sequential`→SEQUENTIAL, and `mirrored`→MIRRORED. MIRRORED is a random permutation forced identical on both hands, regardless of the `MIRROR` flag; for the other two patterns `MIRROR` decides whether the hands share a sequence.
 
 ### SESSION_PAUSE / SESSION_RESUME / SESSION_STOP
 
@@ -240,7 +241,7 @@ Recv: SESSION_STATUS:RUNNING\nELAPSED:120\nTOTAL:7200\nPROGRESS:1\n\x04
 ```
 
 - `SESSION_STATUS` is one of the full 11 state names (see [Session States](#session-states)).
-- `ELAPSED`/`TOTAL` in seconds, `PROGRESS` 0–100 (integer). All three are `0` whenever therapy is not actively running (including PAUSED).
+- `ELAPSED`/`TOTAL` in seconds, `PROGRESS` 0–100 (integer). All three are `0` when no session exists. They stay live while `PAUSED`, and **`ELAPSED` keeps advancing during a pause**: the session clock is wall time since `SESSION_START`, so paused time counts toward the session length (see [Known Defects](#known-defects)).
 - Errors: none.
 
 ### PARAM_SET
@@ -269,14 +270,14 @@ Send: CALIBRATE_STOP\x04               → Recv: MODE:NORMAL\n\x04
 - Fingers `< MOTORS` buzz the local (PRIMARY) glove directly. Fingers `>= MOTORS` are relayed to SECONDARY as an internal `CALIB_BUZZ:<localFinger>:<intensity>:<duration>` message (`localFinger = finger - MOTORS`), which SECONDARY executes the same way. This requires a connected SECONDARY; if none is connected, the command errors instead of silently no-op'ing.
 - **Non-blocking**: the buzz is a `millis()`-based one-shot (`MenuController::calibrationBuzz` / `updateCalibrationBuzz`, polled once per `loop()`). The response is sent **immediately**, before the buzz duration elapses — the main loop (including BLE processing and PRIMARY↔SECONDARY sync) is never stalled.
 - `CALIBRATE_START` errors: `ERROR:Cannot calibrate during active session`
-- `CALIBRATE_BUZZ` errors: `ERROR:Not in calibration mode` · `ERROR:Finger, intensity, and duration required` · `ERROR:Invalid finger index (0-N)` (N = `2*MOTORS-1` for the connected board) · `ERROR:Intensity out of range (0-100)` · `ERROR:Duration out of range (50-2000ms)` · `ERROR:Secondary glove not connected` (finger `>= MOTORS` with no SECONDARY connected)
-- `CALIBRATE_STOP` never errors; performs an emergency motor stop and cancels any pending one-shot buzz.
+- `CALIBRATE_BUZZ` errors: `ERROR:Not in calibration mode` · `ERROR:Finger, intensity, and duration required` · `ERROR:Invalid finger index (0-N)` (N = `2*MOTORS-1` for the connected board) · `ERROR:Intensity out of range (0-100)` · `ERROR:Duration out of range (50-2000ms)` · `ERROR:Motor disabled` (local finger whose DRV2605 failed to initialize) · `ERROR:Secondary glove not connected` (finger `>= MOTORS` with no SECONDARY connected). A relayed buzz to a disabled SECONDARY motor is ignored silently.
+- `CALIBRATE_STOP` never errors; performs an emergency motor stop, cancels any pending one-shot buzz, and sends internal `CALIB_STOP` so a connected SECONDARY cancels a relayed buzz.
 
 ### HELP
 
 Lists command names, one `COMMAND:<name>` line each.
 
-- The response (20 lines, ~400 bytes) fits under the 511-byte TX cap but exceeds a single BLE notification (`BLE_CHUNK_SIZE` = 100 bytes) — it arrives as **multiple notification packets**. Clients must reassemble notifications until `\x04` (EOT); see [Responses](#responses-glove--app).
+- The response (21 lines with the leading `CMD:HELP`, ~410 bytes) fits under the 511-byte TX cap but exceeds a single BLE notification (MTU − 3 = 197 bytes at the 200-byte MTU; 100 bytes, `BLE_CHUNK_SIZE`, on v3) — it arrives as **multiple notification packets**. Clients must reassemble notifications until `\x04` (EOT); see [Responses](#responses-glove--app).
 - Errors: none.
 
 ### RESTART
@@ -345,7 +346,7 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 > **Jitter is clamped at pattern generation, not at input.** The requested `JITTER` is always accepted up to 50%, but the excursion applied to `OFF` is limited so the inter-burst gap never falls below `MIN_INTER_BURST_GAP_MS` (5 ms) — consecutive bursts closer than that mask one another. At long `ON` with short `OFF` the effective jitter is therefore lower than requested: at `ON:200 OFF:30`, 50% requested yields roughly 26% effective. The researched defaults (`ON:100 OFF:67 JITTER:23.5`) are never clamped.
 
 > [!NOTE]
-> **`FINGERS` is applied at `SESSION_START`.** It sets how many fingers per hand the pattern drives; valid range is `1..MOTORS` for the connected board (validated in `ProfileManager::setParameter`). `MenuController::handleSessionStart` initializes `numFingers = MAX_ACTUATORS` and, when a profile is loaded, overrides it with `profile->numFingers`. If no profile value is set (or no profile is loaded), the session drives all `MOTORS` fingers.
+> **`FINGERS` is applied at `SESSION_START`.** It sets how many fingers per hand the pattern drives; valid range is `1..MOTORS` for the connected board (validated in `ProfileManager::setParameter`). `MenuController::handleSessionStart` initializes `numFingers = MAX_ACTUATORS` and, when a profile is loaded, overrides it with `profile->numFingers`. If no profile value is set (or no profile is loaded), the session drives all `MOTORS` fingers. On v3 the boot-time motor-presence probe restricts patterns to the motors it detected, so the session drives at most that many fingers.
 
 ## Built-in Profiles
 
@@ -355,14 +356,14 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 | 2 | `noisy_vcr` | Noisy vCR — mirrored, 23.5% jitter | 250 | 100/67 | 23.5% | 100–100 | 120 min | rndp | yes |
 | 3 | `hybrid_vcr` | Hybrid vCR — non-mirrored, 23.5% jitter | 250 | 100/67 | 23.5% | 100–100 | 120 min | rndp | no |
 | 4 | `custom_vcr` | Custom vCR — the only user-editable profile | 250 | 100/67 | 23.5% | 70–100 | 120 min | rndp | no |
-| 5 | `gentle` | Gentle — lower amplitude (v2) | 250 | 80/87 | 15% | 30–70 | 60 min | sequential | yes |
-| 6 | `quick_test` | Quick test — 5 minutes (v2) | 250 | 100/67 | 23.5% | 50–100 | 5 min | rndp | yes |
+| 5 | `gentle` | Gentle — lower amplitude | 250 | 80/87 | 15% | 30–70 | 60 min | sequential | yes |
+| 6 | `quick_test` | Quick test — 5 minutes | 250 | 100/67 | 23.5% | 50–100 | 5 min | rndp | yes |
 
-Profile 4 is the only profile `PROFILE_CUSTOM` and `PARAM_SET` will edit; the values above are its first-use defaults, restored by `FACTORY_RESET`. Burst frequency is fixed at 250 Hz on every profile.
+Profile 4 is the only profile `PROFILE_CUSTOM` and `PARAM_SET` will edit; the values above are its first-use defaults, restored by `FACTORY_RESET`. Burst frequency is fixed at 250 Hz on every profile. Every profile's `FINGERS` defaults to the board's motor count (4 on v2, 5 on v3).
 
 `SESSION_START` drives each profile's configured `AMP` range: a session runs at a fixed amplitude when min and max are equal, and randomises per burst within the range otherwise.
 
-Settings persist to LittleFS as binary `/settings.bin` (magic `0xBB`) — not JSON. The Custom profile's user-edited parameters persist separately to `/custom.bin` (magic `0xBC`); see [Custom profile persistence](#custom-profile-persistence).
+Settings persist to flash (InternalFS on v2, LittleFS on v3) as binary `/settings.bin` (magic `0xBB`) — not JSON. The Custom profile's user-edited parameters persist separately to `/custom.bin` (magic `0xBC`); see [Custom profile persistence](#custom-profile-persistence).
 
 ## Session States
 
@@ -421,6 +422,7 @@ Canonical list — clients mapping errors to user-facing messages must match aga
 | `Invalid finger index (0-N)` (N = `2*MOTORS-1` for the board) | CALIBRATE_BUZZ |
 | `Intensity out of range (0-100)` | CALIBRATE_BUZZ |
 | `Duration out of range (50-2000ms)` | CALIBRATE_BUZZ |
+| `Motor disabled` | CALIBRATE_BUZZ |
 | `Secondary glove not connected` | CALIBRATE_BUZZ |
 | `Invalid value. Use: true/false or 1/0` | THERAPY_LED_OFF, DEBUG |
 
@@ -431,13 +433,15 @@ Tracked in the 2026-07-06 gap analysis; each is documented at its command above.
 | # | Defect | Effect |
 | --- | --- | --- |
 | 1 | No unsolicited notifications | All state changes require polling `SESSION_STATUS` |
-| 2 | RX-buffer overflow silently discards the command | Oversized commands (> 511 bytes) time out with no error |
+| 2 | Oversized or queue-overflow commands are silently discarded | Commands over 255 bytes, or sent while 4 are still queued, time out with no error |
 | 3 | No BLE authentication; bare `TEST`/`STOP` reachable | Any phone in range can control the device |
+| 4 | Pause does not freeze the session clock | `ELAPSED` advances while `PAUSED`; a pause longer than the remaining time ends the session right after `SESSION_RESUME` |
+| 5 | Every reply ends with two EOT bytes | Clients splitting on EOT must ignore the empty frame |
 
 ## Serial Console
 
-USB serial (115200 baud, `\n`-terminated) accepts a **serial-only** management set handled before BLE dispatch (`main.cpp::handleSerialCommand`):
+USB serial (115200 baud, lines terminated by `\n` or `\r`, at most 95 characters) accepts a **serial-only** management set handled before BLE dispatch (`main.cpp::handleSerialCommand`):
 
-`SET_ROLE:PRIMARY|SECONDARY` (persists role + reboots; accepted at any time — only the pre-configuration boot window restricts input to this command) · `GET_ROLE` · `GET_VER` · `SET_PROFILE:REGULAR|NOISY|HYBRID|GENTLE` (persists + reboots) · `GET_PROFILE` · `LATENCY_ON` / `LATENCY_ON_VERBOSE` / `LATENCY_OFF` / `GET_LATENCY` / `RESET_LATENCY` · `GET_CLOCK_SYNC` / `GET_SYNC_STATS` / `RESET_CLOCK_SYNC` · `FACTORY_RESET` (deletes `/settings.bin`, reboots) · `REBOOT`
+`SET_ROLE:PRIMARY|SECONDARY` (persists role + reboots; accepted at any time — only the pre-configuration boot window restricts input to this command) · `GET_ROLE` · `GET_VER` · `SET_PROFILE:REGULAR|NOISY|HYBRID|GENTLE` (persists + reboots) · `GET_PROFILE` · `LATENCY_ON` / `LATENCY_ON_VERBOSE` / `LATENCY_OFF` / `GET_LATENCY` / `RESET_LATENCY` · `GET_CLOCK_SYNC` / `GET_SYNC_STATS` / `RESET_CLOCK_SYNC` · `MOTOR_DIAG` (buzz every channel) / `MOTOR_PRESENT` (open-load probe of every motor port; restricts therapy patterns to the motors found) / `MOTOR_TEST:<n>` (drive channel `n` for 2 s at full amplitude) — assembly QA, each stops a running session first · `FACTORY_RESET` (deletes `/settings.bin` and `/custom.bin`, reboots) · `REBOOT`
 
 Any serial input not matching those falls through to the same handler as BLE messages — so the full command set above is also usable over serial on a PRIMARY device. Serial-only command output is human-readable log text, not the `KEY:VALUE\x04` wire format.
