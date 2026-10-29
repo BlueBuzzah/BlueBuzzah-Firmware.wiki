@@ -247,7 +247,7 @@ Notes (`src/state_machine.cpp`, `src/main.cpp`):
 - A session that ends (STOP or duration reached) fires `STOP_SESSION` then `STOPPED`, landing in IDLE. `loop()` then promotes IDLE to READY with `CONNECTED` while the peer glove is still sending keepalives.
 - CONNECTION_LOST returns to READY when the link comes back (`CONNECTED`), or drops to IDLE after `CONNECTION_LOST_TIMEOUT_MS` (30s) without peer traffic. Scanning/advertising for the peer continues either way.
 - `PHONE_DISCONNECTED` is PRIMARY-only and informational; `PHONE_RECONNECTED` restores the previous state.
-- CONNECTING, ERROR, LOW_BATTERY and CRITICAL_BATTERY have transition rules (`BATTERY_*` and `ERROR_OCCURRED` from any state, `RESET`/`FORCED_SHUTDOWN` to IDLE) but no firmware code fires those triggers. Critical battery is enforced instead by `SESSION_START` being refused with `Battery too low`.
+- CONNECTING, ERROR, LOW_BATTERY and CRITICAL_BATTERY have transition rules (`BATTERY_WARNING` from RUNNING, `BATTERY_CRITICAL` and `ERROR_OCCURRED` from any state, `RESET`/`FORCED_SHUTDOWN` to IDLE) but no firmware code fires those triggers. Critical battery is enforced instead by `SESSION_START` being refused with `Battery too low`.
 
 ### State Descriptions
 
@@ -322,13 +322,14 @@ Mux channel = finger index (`MAX_ACTUATORS` is 4 on v2, 5 on v3). On v3, GPIO1 i
 ### DRV2605 Configuration
 
 ```cpp
-void configureDRV2605(Adafruit_DRV2605& driver) {
-    driver.useLRA();                              // LRA actuator
-    driver.writeRegister8(0x1D, control3 | 0x21); // Open-loop mode
-    driver.writeRegister8(0x17, voltage);         // Peak voltage
-    driver.writeRegister8(0x20, period);          // Frequency
-    driver.setMode(DRV2605_MODE_REALTIME);        // RTP mode
-}
+// HapticController::configureDRV2605 (src/hardware.cpp), condensed
+drv.useLRA();                                   // LRA actuator
+uint8_t control3 = drv.readRegister8(0x1D);
+drv.writeRegister8(0x1D, control3 | 0x21);      // Open-loop mode
+drv.writeRegister8(0x17, 118);                  // Peak voltage 2.50V (OD_CLAMP)
+drv.writeRegister8(0x20, 40);                   // 250Hz (OL_LRA_PERIOD)
+drv.setMode(DRV2605_MODE_REALTIME);             // RTP mode
+drv.setRealtimeValue(0);                        // Motor off
 ```
 
 ## Data Flow
@@ -443,9 +444,9 @@ See [Synchronization Protocol](Synchronization-Protocol) for detailed sync mecha
 | --------------- | ------- | ------------------------- |
 | Flash           | 1 MB    | Code, constants, LittleFS |
 | SRAM            | 256 KB  | Runtime data              |
-| Bluefruit stack | ~15 KB  | BLE overhead              |
-| Application     | ~24 KB  | All classes               |
-| **Available**   | ~232 KB | Headroom                  |
+| SoftDevice      | 24 KB   | BLE stack RAM (app RAM starts at `0x20006000`) |
+| Application     | ~36 KB  | Static `.data` + `.bss`, including Bluefruit buffers |
+| **Available**   | ~194 KB | Heap headroom             |
 
 ### Best Practices
 
@@ -474,7 +475,7 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 **Level 1: Boot Errors** (LED indicator)
 
 - No stored role: blocks with orange slow blink until `SET_ROLE` arrives over serial
-- Hardware (I2C/haptic) or BLE initialization failure: red slow blink, boot continues
+- Hardware (I2C/haptic) or BLE initialization failure: red slow blink, boot continues (after a hardware failure the BLE stage replaces it with the next color)
 - v3 motor presence check finds fewer than 4 motors: red double blink for 5s, boot continues
 
 **Level 2: Recoverable Errors** (Stop or log, then continue)

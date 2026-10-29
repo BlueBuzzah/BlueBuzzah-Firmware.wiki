@@ -28,7 +28,7 @@ PRIMARY-SECONDARY bilateral synchronization protocol for coordinated therapy.
 | `BUZZ` | — | Reserved / unused (see note) |
 | `DEACTIVATE` | — | Reserved / unused (see note) |
 
-> **Reserved types:** `BUZZ` and `DEACTIVATE` exist in the `SyncCommandType` enum and have factory/string-table entries, but neither is sent on the wire. Single-motor activation was superseded by `MC` batching, and motor turn-off is handled locally by the SECONDARY's paired activate/deactivate `ActivationQueue` — no over-the-air `DEACTIVATE` is emitted. They carry no payload parameters; if ever serialized they would be `BUZZ:seq|<micros>` / `DEACTIVATE:seq|<micros>` (the `<micros>` timestamp is the construction time the constructor stamps, not `0`).
+> **Reserved types:** `BUZZ` and `DEACTIVATE` exist in the `SyncCommandType` enum and the command string table (`DEACTIVATE` also has a factory), but neither is sent on the wire. Single-motor activation was superseded by `MC` batching, and motor turn-off is handled locally by the SECONDARY's paired activate/deactivate `ActivationQueue` — no over-the-air `DEACTIVATE` is emitted. They carry no payload parameters; if ever serialized they would be `BUZZ:seq|<micros>` / `DEACTIVATE:seq|<micros>` (the `<micros>` timestamp is the construction time the constructor stamps, not `0`).
 
 ### Other Internal Messages
 
@@ -181,7 +181,7 @@ offset = ((T2 - T1) + (T3 - T4)) / 2
 
 T1 (PING sent) and T3 (PONG sent) are stamped at **BLE-stack handoff** (SoftDevice on v2, NimBLE on v3) — the moment the stack accepts the packet — rather than at message creation. Both PING and PONG are enqueued as deferred-stamp TX entries; as the TX queue drains, the BLE manager serializes them with the handoff time and reports it through the `onTxStamped` callback. This removes variable main-loop queuing delay from every PTP sample, which would otherwise appear as asymmetric propagation bias.
 
-**Stale-PONG rejection:** PRIMARY validates that a PONG's sequence number matches the in-flight PING (`pingSeq`). A late PONG from a previous PING is discarded without consuming keepalive credit, so it cannot poison an offset sample or trigger a false timeout.
+**Stale-PONG rejection:** PRIMARY validates that a PONG's sequence number matches the in-flight PING (`pingSeq`). A late PONG from a previous PING still counts as keepalive but is discarded before the PTP math, and leaves the in-flight PING's T1 in place, so it cannot poison an offset sample.
 
 ### Quality Filtering (initial convergence)
 
@@ -217,9 +217,9 @@ Clock offset uses slow EMA (α = 0.1) for stability:
 Instead of inferring offset from round-trip timing, each glove hardware-timestamps the *same* BLE connection event and compares the two readings directly, sidestepping path-asymmetry error.
 
 - A radio-notification ISR (SWI1, priority 2) fires ~800µs before each connection event and records the local `getMicros()` value into a 16-slot ring (`radio_anchor` module).
-- SECONDARY attaches its most recent rx anchor to the PONG using a **6-data-field** wire format (`createPongWithAnchor`): `T2High|T2Low|T3High|T3Low|AnchorHigh|AnchorLow`. PRIMARY detects it via the presence of data field 4; legacy 2- and 4-field PONGs fall back to plain PTP.
+- SECONDARY attaches its most recent rx anchor to the PONG using a **6-data-field** wire format (`createPongWithAnchor`): `T2High|T2Low|T3High|T3Low|AnchorHigh|AnchorLow`. PRIMARY detects it via the presence of data field 4; the plain 2- and 4-field PONGs fall back to PTP.
 - PRIMARY pairs that anchor with its own anchor of the same event and computes `anchorOffset = secondaryAnchor − primaryAnchor − SYNC_ANCHOR_BIAS_US`.
-- A pre-filter rejects anchor pairs deviating > 1.5ms (`SYNC_ANCHOR_PREFILTER_US`) from the converged PTP median, falling back to PTP for that sample.
+- Once sync is valid, a pre-filter rejects anchor pairs deviating > 1.5ms (`SYNC_ANCHOR_PREFILTER_US`) from the current offset (`getMedianOffset()`), falling back to PTP for that sample.
 
 `SYNC_ANCHOR_BIAS_US` is a bench-calibration constant (default 0) for central-vs-peripheral timing asymmetry and must be characterized on hardware before the path is enabled. Dual-link PRIMARY (phone + SECONDARY) can suppress or mis-pair anchors; use with caution.
 
@@ -258,15 +258,14 @@ asymmetry = (T2 - T1) - (T4 - T3)  // Outbound minus return
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `SYNC_ASYMMETRY_CORRECTION_ENABLED` | 0 | Phase 1: measurement only |
-| `SYNC_ASYMMETRY_MIN_SAMPLES` | 10 | Samples before correction |
-| `SYNC_ASYMMETRY_MAX_CORRECTION_US` | 20000 | Maximum correction cap |
+| `SYNC_ASYMMETRY_CORRECTION_ENABLED` | 0 | Measurement only; nothing reads this flag |
+| `SYNC_ASYMMETRY_MIN_SAMPLES` | 10 | Samples before `GET_SYNC_STATS` reports "Correction Ready" |
+| `SYNC_ASYMMETRY_STABLE_VARIANCE_US` | 3000 | Variance below which `GET_SYNC_STATS` reports "Correction Ready" |
+| `SYNC_ASYMMETRY_MAX_CORRECTION_US` | 20000 | Maximum correction cap (not referenced) |
 
 ### Current Status
 
-**Phase 1 (current)**: Measurement and logging only - asymmetry values visible in debug output but not applied to offset calculation.
-
-**Phase 2 (future)**: Active correction when enabled via feature flag.
+Measurement and logging only: asymmetry values appear in debug output and the `GET_SYNC_STATS` serial report but are not applied to the offset calculation. No correction path exists, so setting `SYNC_ASYMMETRY_CORRECTION_ENABLED` to 1 changes nothing.
 
 ## MACROCYCLE Command
 
@@ -342,14 +341,15 @@ Connection health monitoring is unified with clock sync — there is no separate
 SECONDARY monitors traffic from PRIMARY; any PING or `MC` resets the timer:
 
 ```cpp
-if (millis() - lastKeepaliveReceived > KEEPALIVE_TIMEOUT_MS) {
-    // 6 s without PRIMARY traffic = connection lost
-    stopAllMotors();
-    transitionTo(CONNECTION_LOST);
+// main.cpp loop(), SECONDARY while the PRIMARY link is up
+uint32_t lastKA = lastKeepaliveReceived;
+if (lastKA > 0 && (millis() - lastKA > KEEPALIVE_TIMEOUT_MS))
+{
+    handleKeepaliveTimeout();  // stop therapy + motors, DISCONNECTED -> CONNECTION_LOST, rescan
 }
 ```
 
-PRIMARY runs the mirror check only while a session is active (including paused): 6 seconds (`PRIMARY_KEEPALIVE_TIMEOUT_MS`, `main.cpp`) without a PONG or `MC_ACK` makes it send `STOP_SESSION` and shut down its own motors.
+PRIMARY runs the mirror check only while a session is active (including paused): 6 seconds (`PRIMARY_KEEPALIVE_TIMEOUT_MS`, `main.cpp`) without a PONG or `MC_ACK` makes it send `STOP_SESSION`, stop its therapy engine, and shut down its own motors (`safeMotorShutdown()`); the main loop then sees the session end and moves its state machine through `STOPPING` to `IDLE`.
 
 ### Recovery
 

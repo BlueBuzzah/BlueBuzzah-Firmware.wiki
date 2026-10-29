@@ -64,7 +64,7 @@ flowchart LR
     Phone <--"BLE"--> Primary <--"BLE"--> Secondary
 ```
 
-Both gloves run **identical firmware**. Role is set over USB serial (`SET_ROLE`, normally by the Updater) and persisted in `/settings.bin` in LittleFS flash.
+Both gloves run **identical firmware**. Role is set over USB serial (`SET_ROLE`, normally by the Updater) and persisted in `/settings.bin` on internal flash (InternalFS on v2, LittleFS on v3).
 
 ## Key Specifications
 
@@ -120,7 +120,7 @@ Board differences live in `include/board_config.h`, selected by the `BOARD_BLUEB
 | ---------------------------- | ------------------------ | ----------------------------------------------- |
 | LED / profile init           | Brief                    | Blue, fast blink                                |
 | Role not set                 | Until `SET_ROLE`         | Orange, slow blink                              |
-| Hardware init                | Brief                    | Cyan, fast blink (red double blink for 5s if motors are missing) |
+| Hardware init                | Brief                    | Cyan, fast blink (v3: red double blink for 5s if fewer than 4 motors are detected) |
 | Waiting for the other glove  | Indefinite (no timeout)  | Blue, slow breathe                              |
 | Gloves connected             | Instant                  | Solid green, plus a short index-finger buzz     |
 | PRIMARY waiting for phone    | Up to 30s                | Solid green; therapy auto-starts if no phone connects (green slow pulse) |

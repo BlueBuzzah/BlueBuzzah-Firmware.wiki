@@ -221,7 +221,7 @@ stateDiagram-v2
 
 - No USER button: the role always comes from `/settings.bin`
 - The power controller starts first and drives the shared DRV2605 enable / TCA9548A reset line (GPIO1) high
-- Hardware init runs a motor presence probe; each connected motor buzzes about 0.5s. Fewer than 4 detected: `[ERROR] Missing/failed motor(s)` on serial and a red double blink for 5s, then boot continues and therapy patterns skip the missing motors. The probe is skipped with a warning if the supply dipped (USB-only power)
+- Hardware init runs a motor presence probe; each connected motor buzzes about 0.5s. Fewer than 4 detected: `[ERROR] Missing/failed motor(s)` on serial and a red double blink for 5s, then boot continues and therapy patterns skip the missing motors. If the supply dipped during the probe (USB-only power), its results are discarded with a warning
 - With USB power present, serial prints `[POWER] USB power detected - motors still require a charged battery`
 - Power switch (GPIO3) off: motors stop, a brief orange flash, then deep sleep. Switching on again wakes the board with a full reboot through this sequence
 - The 1MHz timebase is `esp_timer` (always running); there is no radio-anchor timestamping
@@ -238,7 +238,7 @@ stateDiagram-v2
 | READY              | Green  | Solid        | -                    | Gloves connected                           |
 | RUNNING            | Green  | Pulse        | 1.5s cycle           | Therapy running (off if `THERAPY_LED_OFF`) |
 | CONNECTION_LOST    | Purple | Fast Blink   | 2 Hz                 | Glove link lost; IDLE after 30s            |
-| BLE Failed / ERROR | Red    | Slow Blink   | 0.5 Hz               | BLE init failed, or ERROR state            |
+| BLE Failed         | Red    | Slow Blink   | 0.5 Hz               | BLE init failed                            |
 
 ### LED Timing Diagram
 
@@ -345,7 +345,7 @@ gantt
 | Parameter | Value        |
 | --------- | ------------ |
 | Interval  | 100ms (200ms if a link is still up) |
-| Window    | 100ms, continuous (37.5ms if a link is still up) |
+| Window    | 100ms, continuous (37.5ms if a link is still up; 38ms on v3) |
 | Duration  | Continuous until connected; restarts on disconnect |
 | Target    | NUS UUID + BlueBuzzah manufacturer data in the advert, or the name "BlueBuzzah" |
 
@@ -353,7 +353,7 @@ gantt
 
 After BLE connection:
 
-1. **1MHz hardware timebase started** - `hiresClockBegin()` brings up TIMER4 + HFXO right after the SoftDevice is enabled and before any sync traffic (radio-anchor timestamping is also initialized here when the experimental flag is on). v3 uses the always-running `esp_timer` and has no radio anchors
+1. **1MHz hardware timebase already running** - `hiresClockBegin()` brings up TIMER4 + HFXO during BLE initialization, right after the SoftDevice is enabled and before any connection or sync traffic (radio-anchor timestamping is also initialized here when the experimental flag is on). v3 uses the always-running `esp_timer` and has no radio anchors
 2. **Identification** - SECONDARY sends `IDENTIFY:SECONDARY`. PRIMARY treats a connection that doesn't identify within 1s as a phone, and reclassifies it if `IDENTIFY:SECONDARY` arrives later while the SECONDARY slot is empty
 3. PRIMARY begins sending PINGs (every 70ms until clock sync is valid, then 1 second idle / 4Hz during therapy via unified PING/PONG keepalive)
 4. SECONDARY monitors PING reception for connection health (6s timeout)
@@ -421,8 +421,7 @@ The device has no stored role and is waiting on serial. Send `SET_ROLE:PRIMARY` 
 **Possible Causes:**
 
 1. BLE initialization failed
-2. ERROR state
-3. BLE hardware failure
+2. BLE hardware failure
 
 **Solutions:**
 

@@ -93,9 +93,9 @@ The key challenge: Both hands must feel simultaneous stimulation.
 | BlueBuzzah (default build) | **<300µs** average, <1ms P95 (target; hardware validation pending) |
 | BlueBuzzah (connection-anchor timestamping, v2 only, experimental and off by default) | **<50µs** average, <200µs P95 (target) |
 
-> **Re-baselining**: Earlier "<5ms" / "<1ms" figures were measured against the FreeRTOS tick clock (~976µs quantization, since DWT was never enabled). The system now runs on a 1MHz hardware timebase (TIMER4 + HFXO on v2, `esp_timer` on v3); accuracy is being re-validated against that timebase — see `SYNC_VALIDATION.md`.
+> **Validation**: The system runs on a 1MHz hardware timebase (TIMER4 + HFXO on v2, `esp_timer` on v3); accuracy against that timebase is pending hardware validation — see `docs/SYNC_VALIDATION.md` in the firmware repo.
 
-> **PHY-Aware Convergence** (v2): After BLE PHY upgrade (1M → 2M), synchronization reconverges in ~350ms thanks to automatic RTT statistics reset and 70ms PINGs until sync is valid. v3 requests 2M PHY at connect, before sync traffic starts.
+> **PHY-Aware Convergence** (v2): After a BLE PHY upgrade (1M → 2M), RTT statistics reset automatically. A converged clock offset is kept; if sync hadn't converged yet it restarts and reconverges in ~350ms at 70ms PINGs. v3 requests 2M PHY at connect, before sync traffic starts.
 
 ### How Sync Works
 
@@ -117,7 +117,7 @@ The key challenge: Both hands must feel simultaneous stimulation.
 
 3. **Hardware Timebase**
    - All sync timestamps come from a 1MHz free-running counter, giving true 1µs resolution: nRF52840 TIMER4 + HFXO crystal on v2, `esp_timer_get_time()` on v3
-   - PRIMARY schedules every event at an absolute `baseTime` = now + adaptive lead time (70-150ms from measured RTT; a fixed 50ms until 3 RTT samples are in, which includes the start of each session); SECONDARY converts it to its own clock with the offset carried in the `MC` message
+   - PRIMARY schedules every event at an absolute `baseTime` = now + adaptive lead time (70-150ms from measured RTT; a fixed 50ms until 3 RTT samples are in, e.g. right after an auto-start or a PHY change resets the RTT statistics); SECONDARY converts it to its own clock with the offset carried in the `MC` message
    - PING/PONG runs every 70ms until sync is valid (~350ms after the gloves connect), then 1Hz when idle and 4Hz during therapy for tighter drift tracking
 
 See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algorithm and quality filtering.
@@ -176,8 +176,8 @@ sequenceDiagram
 **Sequential**
 
 - Fixed order: Index → Middle → Ring → Pinky (→ Thumb on v3)
-- Non-mirrored, SECONDARY runs the reverse order
-- Used by the Gentle profile
+- With `MIRROR:0` the SECONDARY runs the reverse order; with `MIRROR:1` both hands run the same order
+- Used by the Gentle profile (mirrored)
 
 **Mirrored**: a random permutation that is always mirrored, whatever the `MIRROR` setting. No built-in profile uses it.
 
@@ -311,6 +311,7 @@ stateDiagram-v2
     STOPPING --> IDLE
     RUNNING --> CONNECTION_LOST: glove link lost
     CONNECTION_LOST --> READY: reconnected
+    CONNECTION_LOST --> IDLE: no peer for 30s
 ```
 
 ### Session States
@@ -323,7 +324,7 @@ stateDiagram-v2
 | PAUSED   | Session paused      | Off once the current macrocycle's queued bursts finish | Keeps running (paused time counts toward the session) | Yellow, solid |
 | STOPPING | Transitional; completes to IDLE immediately | Off | Stopped | Yellow, fast blink |
 
-The full state machine has 11 states, including `ERROR`, `LOW_BATTERY`, `CRITICAL_BATTERY`, `CONNECTION_LOST` (purple blink), and `PHONE_DISCONNECTED`. See [BLE Protocol](BLE-Protocol#session-states).
+The full state machine has 11 states, including `CONNECTION_LOST` (purple blink for 30s, then `IDLE`) and `PHONE_DISCONNECTED`. `CONNECTING`, `ERROR`, `LOW_BATTERY`, and `CRITICAL_BATTERY` are defined but never entered. See [BLE Protocol](BLE-Protocol#session-states).
 
 ## Safety Features
 
@@ -344,9 +345,9 @@ The firmware does not stop a running session or shut down on low battery: the pe
 
 ### Error Recovery
 
-- Clear LED indicators for all error states
-- Graceful degradation when possible
-- Manual restart required for critical failures
+- LED indicators for boot init failures (red slow blink) and loss of the peer glove (purple)
+- Graceful degradation when possible: boot continues after a hardware init failure, and a session starts with degraded timing if sync never converges
+- A failed BLE init needs a restart
 
 ## Related Documentation
 
