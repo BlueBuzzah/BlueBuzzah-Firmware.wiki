@@ -321,7 +321,7 @@ stateDiagram-v2
 | IDLE     | No active session   | Off    | Stopped  | Blue, slow breathe |
 | READY    | Gloves connected, no session | Off | Stopped | Green, solid |
 | RUNNING  | Active therapy      | Active | Running  | Green, slow pulse (off with `THERAPY_LED_OFF`) |
-| PAUSED   | Session paused      | Off once the current macrocycle's queued bursts finish | Keeps running (paused time counts toward the session) | Yellow, solid |
+| PAUSED   | Session paused      | Off once the current macrocycle's queued bursts finish | Holds (paused time doesn't count toward the session) | Yellow, solid |
 | STOPPING | Transitional; completes to IDLE immediately | Off | Stopped | Yellow, fast blink |
 
 The full state machine has 11 states, including `CONNECTION_LOST` (purple blink for 30s, then `IDLE`) and `PHONE_DISCONNECTED`. `CONNECTING`, `ERROR`, `LOW_BATTERY`, and `CRITICAL_BATTERY` are defined but never entered. See [BLE Protocol](BLE-Protocol#session-states).
@@ -339,9 +339,9 @@ The full state machine has 11 states, including `CONNECTION_LOST` (purple blink 
 Same thresholds on both boards (v2 reads a VBAT ADC divider, v3 the DRV2605 VBAT register while motors are idle):
 
 - **Low Battery (<3.4V)**: Logged as `LOW` on the serial console; therapy continues
-- **Critical Battery (<3.3V)**: `SESSION_START` refused with `Battery too low` (PRIMARY's own battery)
+- **Critical Battery (<3.3V)**: `SESSION_START` refused with `Battery too low`, and a running session stops (`LAST_REASON:BATTERY`). Both use the PRIMARY's own battery; the stop comes from its 60 s check, taken between pulses.
 
-The firmware does not stop a running session or shut down on low battery: the periodic battery check only logs, and the `LOW_BATTERY` / `CRITICAL_BATTERY` states are never entered.
+Low battery never stops a session, and the `LOW_BATTERY` / `CRITICAL_BATTERY` states are never entered.
 
 ### Error Recovery
 

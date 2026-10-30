@@ -384,7 +384,7 @@ PRIMARY sends when therapy starts. SECONDARY moves its state machine (and LED) t
 PAUSE_SESSION:seq|timestamp
 ```
 
-Temporarily halts therapy. PRIMARY stops generating macrocycles. SECONDARY only changes state (`PAUSED`, yellow LED); it does not cancel events already queued from the last `MC`, so that macrocycle can finish playing. The session clock does not freeze: paused time counts toward the session length.
+Temporarily halts therapy. PRIMARY stops generating macrocycles. SECONDARY only changes state (`PAUSED`, yellow LED); it does not cancel events already queued from the last `MC`, so that macrocycle can finish playing. The session clock freezes: paused time doesn't count toward the session length.
 
 ### RESUME_SESSION
 
