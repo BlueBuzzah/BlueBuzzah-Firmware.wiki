@@ -211,10 +211,11 @@ Starts a therapy session using the current profile. Notifies SECONDARY if connec
 
 ```
 Send: SESSION_START\x04
-Recv: SESSION_STATUS:RUNNING\nELAPSED:0\nTOTAL:7200\n\x04
+Recv: SESSION_STATUS:RUNNING\nELAPSED:0\nTOTAL:7200\nSESSION_ID:184467\n\x04
 ```
 
 - `TOTAL` is the session length in seconds from the active profile (correct for Custom); `ELAPSED` is always 0 here.
+- `SESSION_ID` identifies this session (see [SESSION_STATUS](#session_status)). Absent on older firmware.
 - Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Battery too low` (PRIMARY battery below 3.3&nbsp;V, `BATTERY_CRITICAL_VOLTAGE`; a `0.00` no-reading counts as below) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses.
 - Pattern mapping nuance: the engine maps `PATTERN` `rndp`→RNDP, `sequential`→SEQUENTIAL, and `mirrored`→MIRRORED. MIRRORED is a random permutation forced identical on both hands, regardless of the `MIRROR` flag; for the other two patterns `MIRROR` decides whether the hands share a sequence.
 
@@ -237,11 +238,22 @@ The **only** command that exposes the true device state.
 
 ```
 Send: SESSION_STATUS\x04
-Recv: SESSION_STATUS:RUNNING\nELAPSED:120\nTOTAL:7200\nPROGRESS:1\n\x04
+Recv: SESSION_STATUS:RUNNING\nELAPSED:120\nTOTAL:7200\nPROGRESS:1\nSESSION_ID:184467\n\x04
+
+Send: SESSION_STATUS\x04
+Recv: SESSION_STATUS:READY\nELAPSED:0\nTOTAL:0\nPROGRESS:0\nLAST_ID:184467\nLAST_ELAPSED:121\nLAST_PAUSED:0\nLAST_TOTAL:300\nLAST_REASON:POWER_OFF\n\x04
 ```
 
 - `SESSION_STATUS` is one of the full 11 state names (see [Session States](#session-states)).
 - `ELAPSED`/`TOTAL` in seconds, `PROGRESS` 0–100 (integer). All three are `0` when no session exists. They stay live while `PAUSED`, and **`ELAPSED` keeps advancing during a pause**: the session clock is wall time since `SESSION_START`, so paused time counts toward the session length (see [Known Defects](#known-defects)).
+- While a session is running or paused, `SESSION_ID` identifies it: a positive integer (the start time in microseconds, 31 bits), unique for practical purposes even across reboots.
+- While no session is running, the `LAST_*` keys describe **the most recent session that ended**, so a phone that wasn't watching can record exactly how it ended. They appear on every non-running reply (including the stale `RUNNING` of [Known Defect 7](#known-defects)) and are absent until the first session ends.
+  - `LAST_ID` — that session's `SESSION_ID`. Match on it: the summary persists in flash (`/last_session.bin`) across reboots and stays until the next session ends, so it may describe an older session than the one the phone is tracking.
+  - `LAST_ELAPSED` — seconds from start to end on the `ELAPSED` clock (pauses included). `LAST_PAUSED` — how many of those seconds were paused. Therapy delivered = `LAST_ELAPSED − LAST_PAUSED`.
+  - `LAST_TOTAL` — the planned length (`TOTAL`).
+  - `LAST_REASON` — `COMPLETED` (ran to `TOTAL`), `STOPPED` (`SESSION_STOP`, a serial stop or profile change, a diagnostic command, or the PRIMARY's stop reaching the SECONDARY), `CONNECTION_LOST` (the glove-to-glove link dropped), `POWER_OFF` (v3 power switch), `BATTERY` and `ERROR` (their states are never entered yet; see [Known Defects](#known-defects)).
+  - Not recorded: `TEST` sessions, and a session cut short by losing power without the switch (v2 has no switch; a battery pull or a crash leaves the previous summary in place).
+  - Absent on older firmware.
 - Errors: none.
 
 ### PARAM_SET
