@@ -97,7 +97,7 @@ CMD:COMMAND_NAME\nKEY1:VALUE1\nKEY2:VALUE2\n\x04
 | Debug (bare, no response) | TEST, STOP                                                            | 2      |
 | **Total**            |                                                                            | **22** |
 
-See [Known Defects](#known-defects) for the remaining open issues (three touch responses: the double EOT on every reply, the never-entered battery and error states, and a stale `SESSION_STATUS` after a phone reconnect).
+See [Known Defects](#known-defects) for the remaining open issues (two touch responses: the double EOT on every reply, and the never-entered battery and error states).
 
 ## Command Reference
 
@@ -238,7 +238,7 @@ The **only** command that exposes the true device state.
 
 ```
 Send: SESSION_STATUS\x04
-Recv: SESSION_STATUS:RUNNING\nELAPSED:120\nTOTAL:7200\nPROGRESS:1\nSESSION_ID:184467\n\x04
+Recv: SESSION_STATUS:RUNNING\nELAPSED:120\nTOTAL:7200\nPROGRESS:1\nSESSION_ID:184467\nPAUSED:0\n\x04
 
 Send: SESSION_STATUS\x04
 Recv: SESSION_STATUS:READY\nELAPSED:0\nTOTAL:0\nPROGRESS:0\nLAST_ID:184467\nLAST_ELAPSED:121\nLAST_PAUSED:0\nLAST_TOTAL:300\nLAST_REASON:POWER_OFF\n\x04
@@ -246,8 +246,8 @@ Recv: SESSION_STATUS:READY\nELAPSED:0\nTOTAL:0\nPROGRESS:0\nLAST_ID:184467\nLAST
 
 - `SESSION_STATUS` is one of the full 11 state names (see [Session States](#session-states)).
 - `ELAPSED`/`TOTAL` in seconds, `PROGRESS` 0–100 (integer). All three are `0` when no session exists. They stay live while `PAUSED`, and **`ELAPSED` holds still during a pause**: it counts therapy time, so paused time doesn't count toward the session length.
-- While a session is running or paused, `SESSION_ID` identifies it: a positive integer (31 random bits from the hardware RNG), unique for practical purposes even across reboots. A bench `TEST` session has no `SESSION_ID` and is never summarized.
-- While no session is running, the `LAST_*` keys describe **the most recent session that ended**, so a phone that wasn't watching can record exactly how it ended. They appear on every non-running reply (including the stale `RUNNING` of [Known Defect 6](#known-defects)) and are absent until the first session ends.
+- While a session is running or paused, `SESSION_ID` identifies it: a positive integer (31 random bits from the hardware RNG), unique for practical purposes even across reboots. Beside it, `PAUSED` gives the seconds paused so far (a pause in progress included), so a phone joining mid-session can place its start at now − `ELAPSED` − `PAUSED`. A bench `TEST` session has neither key and is never summarized.
+- While no session is running, the `LAST_*` keys describe **the most recent session that ended**, so a phone that wasn't watching can record exactly how it ended. They appear on every non-running reply and are absent until the first session ends.
   - `LAST_ID` — that session's `SESSION_ID`. Match on it: the summary persists in flash (`/last_session.bin`) across reboots and stays until the next session ends, so it may describe an older session than the one the phone is tracking.
   - `LAST_ELAPSED` — wall-clock seconds from start to end, pauses included (unlike `ELAPSED`). `LAST_PAUSED` — how many of those seconds were paused. Therapy delivered = `LAST_ELAPSED − LAST_PAUSED`.
   - `LAST_TOTAL` — the planned length (`TOTAL`).
@@ -449,7 +449,6 @@ Open issues in the current firmware; each is documented at its command or sectio
 | 3 | No BLE authentication; bare `TEST`/`STOP` reachable | Any phone in range can control the device |
 | 4 | Every reply ends with two EOT bytes | Clients splitting on EOT must ignore the empty frame |
 | 5 | Battery and error states are never entered | No low-battery warning during a session (a critical battery on the PRIMARY ends it with `LAST_REASON:BATTERY`, through `IDLE`); `LOW_BATTERY`, `CRITICAL_BATTERY`, `ERROR`, and `CONNECTING` never appear in `SESSION_STATUS` |
-| 6 | A session that ends while the phone is disconnected leaves a stale state | `PHONE_DISCONNECTED` ignores the stop and glove-loss triggers, so after the phone reconnects `SESSION_STATUS` reports `RUNNING` (with `ELAPSED:0`, `TOTAL:0`) although therapy has stopped |
 
 ## Serial Console
 

@@ -235,6 +235,8 @@ stateDiagram-v2
     RUNNING --> PHONE_DISCONNECTED: PHONE_LOST
     PHONE_DISCONNECTED --> READY: PHONE_RECONNECTED (previous state)
     PHONE_DISCONNECTED --> RUNNING: PHONE_RECONNECTED (previous state)
+    PHONE_DISCONNECTED --> STOPPING: STOP_SESSION
+    PHONE_DISCONNECTED --> CONNECTION_LOST: DISCONNECTED
 
     RUNNING --> LOW_BATTERY: BATTERY_WARNING
     LOW_BATTERY --> RUNNING: BATTERY_OK
@@ -246,7 +248,7 @@ Notes (`src/state_machine.cpp`, `src/main.cpp`):
 
 - A session that ends (STOP or duration reached) fires `STOP_SESSION` then `STOPPED`, landing in IDLE. `loop()` then promotes IDLE to READY with `CONNECTED` while the peer glove is still sending keepalives.
 - CONNECTION_LOST returns to READY when the link comes back (`CONNECTED`), or drops to IDLE after `CONNECTION_LOST_TIMEOUT_MS` (30s) without peer traffic. Scanning/advertising for the peer continues either way.
-- `PHONE_DISCONNECTED` is PRIMARY-only and informational; `PHONE_RECONNECTED` restores the previous state.
+- `PHONE_DISCONNECTED` is PRIMARY-only and informational; `PHONE_RECONNECTED` restores the previous state. A session that ends meanwhile (`STOP_SESSION`/`STOPPED`) or a glove-link loss (`DISCONNECTED`) leaves it, so a reconnecting phone never sees a finished session as `RUNNING`.
 - CONNECTING, ERROR, LOW_BATTERY and CRITICAL_BATTERY have transition rules (`BATTERY_WARNING` from RUNNING, `BATTERY_CRITICAL` and `ERROR_OCCURRED` from any state, `RESET`/`FORCED_SHUTDOWN` to IDLE) but no firmware code fires those triggers. Critical battery is enforced instead by `SESSION_START` being refused with `Battery too low`, and by the PRIMARY stopping a running session when its 60 s battery check reads critical.
 
 ### State Descriptions
