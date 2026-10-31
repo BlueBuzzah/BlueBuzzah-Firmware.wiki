@@ -336,7 +336,7 @@ The full state machine has 11 states, including `CONNECTION_LOST` (purple blink 
 
 ### Battery Protection
 
-Same thresholds on both boards (v2 reads a VBAT ADC divider, v3 the DRV2605 VBAT register while motors are idle). Each glove checks its battery every 60 s between pulses, and on its first idle loop after boot; the SECONDARY also checks right after it connects and pushes each reading's battery level to the PRIMARY. A 0 V no-reading never counts. Each glove's LED shows its own battery:
+Same thresholds on both boards (v2 reads a VBAT ADC divider, v3 the DRV2605 VBAT register while motors are idle). Each glove checks its battery every 60 s between pulses, and on its first idle loop after boot; the SECONDARY also checks right after it connects and pushes each reading's battery level to the PRIMARY. A reading below a threshold is re-checked 5 s later, so a glove booted low is confirmed before the 30 s auto-start. A 0 V no-reading never counts. Each glove's LED shows its own battery:
 
 - **Low Battery (<3.8V, two readings in a row)**: Too low to finish a 2-hour session. The LED turns orange (IDLE breathe, READY solid, RUNNING slow pulse, even with `THERAPY_LED_OFF`), a running session continues as `LOW_BATTERY`, and `SESSION_START` is refused with `Battery too low` (and auto-start skipped) while either glove is low. Clears at 3.9V
 - **Critical Battery (<3.3V)**: After two readings in a row the glove enters `CRITICAL_BATTERY` (red urgent blink, motors off; a critical SECONDARY plays no macrocycles), and the PRIMARY stops a running session (`LAST_REASON:BATTERY`) when either glove is critical; a bench `TEST` is never stopped. Back to `IDLE` once the glove charges to 3.8V
