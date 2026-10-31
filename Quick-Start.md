@@ -234,7 +234,7 @@ pio test -e native_penta
 ### Devices Won't Connect
 
 - Keep devices within 1 meter during boot
-- Check battery voltage (> 3.4V is the low-battery threshold; below 3.3V `SESSION_START` is refused)
+- Check battery voltage (below 3.8V is low: the LED turns orange and `SESSION_START` is refused)
 - Verify one glove is PRIMARY and the other SECONDARY: send `GET_ROLE` over serial, or check the boot log line `[ROLE] Device configured as:`
 - v2: make sure the USER button isn't held at boot (it forces SECONDARY)
 

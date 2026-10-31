@@ -238,6 +238,8 @@ stateDiagram-v2
 | READY              | Green  | Solid        | -                    | Gloves connected                           |
 | RUNNING            | Green  | Pulse        | 1.5s cycle           | Therapy running (off if `THERAPY_LED_OFF`) |
 | CONNECTION_LOST    | Purple | Fast Blink   | 2 Hz                 | Glove link lost; IDLE after 30s            |
+| Low battery        | Orange | Breathe / Solid / Pulse | as IDLE / READY / RUNNING | Battery below 3.8V: those three states turn orange |
+| Critical battery   | Red    | Urgent Blink | ~3.3 Hz (150ms on/off) | Battery critical; charge the glove       |
 | BLE Failed         | Red    | Slow Blink   | 0.5 Hz               | BLE init failed                            |
 
 ### LED Timing Diagram
@@ -409,7 +411,7 @@ There is no timeout: the glove stays in IDLE (blue breathe) and keeps searching 
 
 1. Place devices within 0.5 meters
 2. Power cycle both devices
-3. Check battery voltage (> 3.4V)
+3. Check battery voltage (> 3.8V)
 4. Send `GET_ROLE` over serial to each glove: one must be PRIMARY, the other SECONDARY
 
 ### Orange Slow Blink

@@ -82,7 +82,7 @@ CMD:COMMAND_NAME\nKEY1:VALUE1\nKEY2:VALUE2\n\x04
 > **TX size limit — ~510 bytes, chunked over notifications.** Responses are built in a 512-byte buffer (`RESPONSE_BUFFER_SIZE`, `menu_controller.h`); a line that would overflow it is skipped, so an oversized response arrives with its trailing lines missing rather than being dropped. Responses are queued and sent as one or more BLE notification packets: each notification carries one ATT packet of at most MTU − 3 bytes (and at most `BLE_CHUNK_SIZE`, 100 bytes, on v3), so a long response — `HELP` (~400 bytes) is the common case — arrives as **multiple notification packets on the RX characteristic**, and every response does on a link left at the default 23-byte MTU. Clients **MUST concatenate incoming notification payloads and wait for the trailing `\x04` (EOT)** before parsing; treating each notification as a complete response will truncate multi-packet replies.
 
 > [!NOTE]
-> **There are no unsolicited firmware→phone messages.** Session completion and secondary-glove loss are only observable by polling — and only `SESSION_STATUS` exposes the full state (see [Session States](#session-states)). Battery and error states are never raised at all. Every response is a direct reply to a phone command.
+> **There are no unsolicited firmware→phone messages.** Session completion and secondary-glove loss are only observable by polling — and only `SESSION_STATUS` exposes the full state, including the battery states (see [Session States](#session-states)). Error states are never raised at all. Every response is a direct reply to a phone command.
 
 ## Command Summary
 
@@ -97,7 +97,7 @@ CMD:COMMAND_NAME\nKEY1:VALUE1\nKEY2:VALUE2\n\x04
 | Debug (bare, no response) | TEST, STOP                                                            | 2      |
 | **Total**            |                                                                            | **22** |
 
-See [Known Defects](#known-defects) for the remaining open issues (two touch responses: the double EOT on every reply, and the never-entered battery and error states).
+See [Known Defects](#known-defects) for the remaining open issues (two touch responses: the double EOT on every reply, and the never-entered error and connecting states).
 
 ## Command Reference
 
@@ -114,7 +114,7 @@ Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:<version>\nHW:v2\nMOTORS:4\nPROFILE:1:re
 - `MOTORS:<n>` — actuator count for this board (`MAX_ACTUATORS`, `board_config.h`): `4` on BlueBuzzah, `5` on PentaBuzzer. Note this is the board's *capacity*, not the number of motors physically connected.
 - `PROFILE:<id>:<name>` — the currently loaded profile's 1-based ID and name (`ProfileManager::getCurrentProfileId()`/`getCurrentProfileName()`), e.g. `PROFILE:1:regular_vcr`. Only emitted when the profile manager is available (effectively always).
 - `HW`, `MOTORS`, and `PROFILE` immediately follow `FW` (in that order) and precede the battery keys, on every response path (including the deferred-SECONDARY-query path below).
-- `BATP`/`BATS`: PRIMARY/SECONDARY battery voltage, `%.2f`. When SECONDARY is connected, the firmware defers the response while it queries SECONDARY (internal `GET_BATTERY`, 1000 ms timeout); on timeout or no SECONDARY, `BATS` is `0.00`. Any parsed command that arrives while the query is pending cancels it: the deferred INFO/BATTERY never gets a reply, and a second INFO/BATTERY starts a fresh query. `0.00` is the in-band "no reading" sentinel for both keys (`BATP:0.00` means the local measurement failed, not a dead pack — a real LiPo never reads 0 V); apps must treat `≤ 0` as "unknown".
+- `BATP`/`BATS`: PRIMARY/SECONDARY battery voltage, `%.2f`. When SECONDARY is connected, the firmware defers the response while it queries SECONDARY (internal `GET_BATTERY`, 1000 ms timeout); the SECONDARY answers with its last reading taken between pulses (up to 60&nbsp;s old, `0.00` before its first). On timeout or no SECONDARY, `BATS` is `0.00`. Any parsed command that arrives while the query is pending cancels it: the deferred INFO/BATTERY never gets a reply, and a second INFO/BATTERY starts a fresh query. `0.00` is the in-band "no reading" sentinel for both keys (`BATP:0.00` means the local measurement failed, not a dead pack — a real LiPo never reads 0 V); apps must treat `≤ 0` as "unknown".
 - `STATUS` is a **collapsed 4-value approximation**: `IDLE`/`RUNNING`/`PAUSED`/`READY` only. Error/battery/connection states are invisible here — poll `SESSION_STATUS` for the true state.
 - Errors: none (always succeeds).
 
@@ -216,7 +216,7 @@ Recv: SESSION_STATUS:RUNNING\nELAPSED:0\nTOTAL:7200\nSESSION_ID:184467\n\x04
 
 - `TOTAL` is the session length in seconds from the active profile (correct for Custom); `ELAPSED` is always 0 here.
 - `SESSION_ID` identifies this session (see [SESSION_STATUS](#session_status)). Absent on older firmware.
-- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Battery too low` (PRIMARY battery below 3.3&nbsp;V, `BATTERY_CRITICAL_VOLTAGE`; a `0.00` no-reading is unknown and doesn't block the start) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses.
+- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Battery too low` (either glove's battery is low: two readings in a row below 3.8&nbsp;V, `BATTERY_LOW_VOLTAGE`, too low to finish a 2-hour session, and it clears only at 3.9&nbsp;V; the SECONDARY pushes its own level to the PRIMARY after every check; a glove with no reading yet is unknown and doesn't block the start) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses.
 - Pattern mapping nuance: the engine maps `PATTERN` `rndp`→RNDP, `sequential`→SEQUENTIAL, and `mirrored`→MIRRORED. MIRRORED is a random permutation forced identical on both hands, regardless of the `MIRROR` flag; for the other two patterns `MIRROR` decides whether the hands share a sequence.
 
 ### SESSION_PAUSE / SESSION_RESUME / SESSION_STOP
@@ -251,7 +251,7 @@ Recv: SESSION_STATUS:READY\nELAPSED:0\nTOTAL:0\nPROGRESS:0\nLAST_ID:184467\nLAST
   - `LAST_ID` — that session's `SESSION_ID`. Match on it: the summary persists in flash (`/last_session.bin`) across reboots and stays until the next session ends, so it may describe an older session than the one the phone is tracking.
   - `LAST_ELAPSED` — wall-clock seconds from start to end, pauses included (unlike `ELAPSED`). `LAST_PAUSED` — how many of those seconds were paused. Therapy delivered = `LAST_ELAPSED − LAST_PAUSED`.
   - `LAST_TOTAL` — the planned length (`TOTAL`).
-  - `LAST_REASON` — `COMPLETED` (ran to `TOTAL`), `STOPPED` (`SESSION_STOP`, a serial stop or profile change, a diagnostic command, or the PRIMARY's stop reaching the SECONDARY), `CONNECTION_LOST` (the glove-to-glove link dropped), `POWER_OFF` (v3 power switch), `BATTERY` (the PRIMARY's battery read below 3.3&nbsp;V, `BATTERY_CRITICAL_VOLTAGE`, on its 60&nbsp;s check, which runs between pulses), `ERROR` (reserved; never sent yet).
+  - `LAST_REASON` — `COMPLETED` (ran to `TOTAL`), `STOPPED` (`SESSION_STOP`, a serial stop or profile change, a diagnostic command, or the PRIMARY's stop reaching the SECONDARY), `CONNECTION_LOST` (the glove-to-glove link dropped), `POWER_OFF` (v3 power switch), `BATTERY` (either glove's battery read below 3.3&nbsp;V, `BATTERY_CRITICAL_VOLTAGE`, on two 60&nbsp;s checks in a row, which run between pulses), `ERROR` (reserved; never sent yet).
   - Not recorded: `TEST` sessions, and a session cut short by losing power without the switch (v2 has no switch; a battery pull or a crash leaves the previous summary in place).
   - Absent on older firmware.
 - Errors: none.
@@ -313,6 +313,7 @@ Send: THERAPY_LED_OFF:true\x04    → Recv: THERAPY_LED_OFF:true\n\x04        (s
 ```
 
 - Accepted set values: `true`/`false` (case-insensitive) or literal `1`/`0`.
+- A low battery overrides it: that glove's LED pulses orange during therapy either way.
 - Errors: `ERROR:Profile manager not available` · `ERROR:Invalid value. Use: true/false or 1/0`
 
 ### DEBUG
@@ -379,7 +380,7 @@ Settings persist to flash (InternalFS on v2, LittleFS on v3) as binary `/setting
 
 ## Session States
 
-`SESSION_STATUS` returns the raw state-machine name. The state machine defines 11 states, but current firmware never enters four of them (`CONNECTING`, `ERROR`, `LOW_BATTERY`, `CRITICAL_BATTERY`): nothing fires their triggers.
+`SESSION_STATUS` returns the raw state-machine name. The state machine defines 11 states, but current firmware never enters two of them (`CONNECTING`, `ERROR`): nothing fires their triggers. The battery states reflect the PRIMARY's own battery; a low or critical SECONDARY shows only in `BATS` (and in a refused start or `LAST_REASON:BATTERY`).
 
 | State | Meaning for the app |
 | --- | --- |
@@ -390,13 +391,13 @@ Settings persist to flash (InternalFS on v2, LittleFS on v3) as binary `/setting
 | `PAUSED` | Therapy paused |
 | `STOPPING` | Transitional — wait for `IDLE` |
 | `ERROR` | Fault; session terminated — **never entered** |
-| `LOW_BATTERY` | Session still running with battery warning (recovers to `RUNNING` on `BATTERY_OK`) — **never entered** |
-| `CRITICAL_BATTERY` | Emergency stop — terminal until recovery — **never entered** |
+| `LOW_BATTERY` | Session still running on a low battery (below 3.8&nbsp;V); treat as `RUNNING`. Pause, stop and completion work as from `RUNNING`; returns to `RUNNING` if the battery recovers to 3.9&nbsp;V, and a session resumed on a low battery comes back as `LOW_BATTERY` |
+| `CRITICAL_BATTERY` | Battery critical: session stopped (`LAST_REASON:BATTERY`), motors off. Returns to `IDLE` once the glove charges to 3.8&nbsp;V; no reboot needed |
 | `CONNECTION_LOST` | SECONDARY glove link lost (authoritative signal for "second glove disconnected"). Demotes to `IDLE` after 30&nbsp;s (`CONNECTION_LOST_TIMEOUT_MS`) if the glove hasn't come back |
 | `PHONE_DISCONNECTED` | Phone link lost. Cleared when a phone connection is identified (`IDENTIFY:PHONE` or the 1000&nbsp;ms timeout), so a reconnecting app rarely sees it. Identification restores the state from before the drop, even if the session ended meanwhile (see [Known Defects](#known-defects)) |
 
 > [!WARNING]
-> `INFO`'s `STATUS` field collapses everything outside `RUNNING`/`PAUSED`/`READY` to `IDLE`. Clients must poll `SESSION_STATUS` to observe connection states.
+> `INFO`'s `STATUS` field reports `LOW_BATTERY` as `RUNNING` and collapses everything else outside `RUNNING`/`PAUSED`/`READY` to `IDLE`. Clients must poll `SESSION_STATUS` to observe connection states.
 >
 > Treat this set of 11 states as **open, not closed** — new states may be added in future firmware. Clients must parse any string not in this table as an `UNKNOWN` state, distinct from `IDLE`. Falling back to `IDLE` for an unrecognized state causes false "session ended" behavior.
 
@@ -448,7 +449,7 @@ Open issues in the current firmware; each is documented at its command or sectio
 | 2 | Oversized or queue-overflow commands are silently discarded | Commands over 255 bytes, or sent while 4 are still queued, time out with no error |
 | 3 | No BLE authentication; bare `TEST`/`STOP` reachable | Any phone in range can control the device |
 | 4 | Every reply ends with two EOT bytes | Clients splitting on EOT must ignore the empty frame |
-| 5 | Battery and error states are never entered | No low-battery warning during a session (a critical battery on the PRIMARY ends it with `LAST_REASON:BATTERY`, through `IDLE`); `LOW_BATTERY`, `CRITICAL_BATTERY`, `ERROR`, and `CONNECTING` never appear in `SESSION_STATUS` |
+| 5 | Error and connecting states are never entered | `ERROR` and `CONNECTING` never appear in `SESSION_STATUS` |
 
 ## Serial Console
 

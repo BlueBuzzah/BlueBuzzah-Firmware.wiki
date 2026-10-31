@@ -217,12 +217,15 @@ stateDiagram-v2
         PAUSED --> RUNNING: RESUME_SESSION
         RUNNING --> STOPPING: STOP_SESSION
         PAUSED --> STOPPING: STOP_SESSION
+        RUNNING --> LOW_BATTERY: BATTERY_WARNING
+        LOW_BATTERY --> RUNNING: BATTERY_OK
+        LOW_BATTERY --> PAUSED: PAUSE_SESSION
+        LOW_BATTERY --> STOPPING: STOP_SESSION
     }
 
     state "Rules defined, never triggered" as unused {
         CONNECTING
         ERROR
-        LOW_BATTERY --> CRITICAL_BATTERY: BATTERY_CRITICAL
     }
 
     READY --> RUNNING: START_SESSION
@@ -238,9 +241,11 @@ stateDiagram-v2
     PHONE_DISCONNECTED --> STOPPING: STOP_SESSION
     PHONE_DISCONNECTED --> CONNECTION_LOST: DISCONNECTED
 
-    RUNNING --> LOW_BATTERY: BATTERY_WARNING
-    LOW_BATTERY --> RUNNING: BATTERY_OK
-    CRITICAL_BATTERY --> IDLE: FORCED_SHUTDOWN
+    LOW_BATTERY --> CONNECTION_LOST: DISCONNECTED
+    LOW_BATTERY --> PHONE_DISCONNECTED: PHONE_LOST
+    PHONE_DISCONNECTED --> LOW_BATTERY: PHONE_RECONNECTED (previous state)
+    LOW_BATTERY --> CRITICAL_BATTERY: BATTERY_CRITICAL (any state)
+    CRITICAL_BATTERY --> IDLE: BATTERY_OK (charged)
     ERROR --> IDLE: RESET
 ```
 
@@ -249,7 +254,8 @@ Notes (`src/state_machine.cpp`, `src/main.cpp`):
 - A session that ends (STOP or duration reached) fires `STOP_SESSION` then `STOPPED`, landing in IDLE. `loop()` then promotes IDLE to READY with `CONNECTED` while the peer glove is still sending keepalives.
 - CONNECTION_LOST returns to READY when the link comes back (`CONNECTED`), or drops to IDLE after `CONNECTION_LOST_TIMEOUT_MS` (30s) without peer traffic. Scanning/advertising for the peer continues either way.
 - `PHONE_DISCONNECTED` is PRIMARY-only and informational; `PHONE_RECONNECTED` restores the previous state. A session that ends meanwhile (`STOP_SESSION`/`STOPPED`) or a glove-link loss (`DISCONNECTED`) leaves it, so a reconnecting phone never sees a finished session as `RUNNING`.
-- CONNECTING, ERROR, LOW_BATTERY and CRITICAL_BATTERY have transition rules (`BATTERY_WARNING` from RUNNING, `BATTERY_CRITICAL` and `ERROR_OCCURRED` from any state, `RESET`/`FORCED_SHUTDOWN` to IDLE) but no firmware code fires those triggers. Critical battery is enforced instead by `SESSION_START` being refused with `Battery too low`, by the PRIMARY skipping auto-start, and by the PRIMARY stopping a running session when its 60 s battery check reads critical.
+- CONNECTING and ERROR have transition rules (`ERROR_OCCURRED` from any state, `RESET`/`FORCED_SHUTDOWN` to IDLE) but no firmware code fires those triggers.
+- The battery states follow this glove's own battery level: `reconcileBatteryState()` runs every loop pass. RUNNING becomes LOW_BATTERY after two readings below 3.8 V (`BATTERY_WARNING`) and returns at 3.9 V (`BATTERY_OK`); LOW_BATTERY otherwise behaves like RUNNING, and a session resumed on a low battery goes RUNNING, then LOW_BATTERY. Two critical readings (< 3.3 V) fire `BATTERY_CRITICAL` from any state except during a bench `TEST` (a critical SECONDARY acknowledges macrocycles but plays none), and `BATTERY_OK` returns CRITICAL_BATTERY to IDLE once the glove charges to 3.8 V. Across the pair, `SESSION_START` is refused with `Battery too low` and auto-start skipped while either glove is low, and the PRIMARY stops a running session (`LAST_REASON:BATTERY`) when either glove is critical; it knows the SECONDARY's level from the SECONDARY's `BATRESPONSE` pushes.
 
 ### State Descriptions
 
@@ -262,8 +268,8 @@ Notes (`src/state_machine.cpp`, `src/main.cpp`):
 | PAUSED             | 4     | Session paused               |
 | STOPPING           | 5     | Session ending               |
 | ERROR              | 6     | Error condition (not currently entered) |
-| LOW_BATTERY        | 7     | Battery low (not currently entered) |
-| CRITICAL_BATTERY   | 8     | Battery critical (not currently entered) |
+| LOW_BATTERY        | 7     | Session running on a low battery |
+| CRITICAL_BATTERY   | 8     | Battery critical; stopped until charged |
 | CONNECTION_LOST    | 9     | PRIMARY-SECONDARY link lost  |
 | PHONE_DISCONNECTED | 10    | Phone BLE lost (PRIMARY)     |
 
@@ -284,8 +290,8 @@ switch (_patternType) {
 
 ```cpp
 void onStateChange(const StateTransition& transition) {
-    // LED pattern per transition.toState, e.g.
-    led.setPattern(Colors::BLUE, LEDPattern::BREATHE_SLOW);
+    applyLed();  // LED from the new state and this glove's battery level
+    // ... then motor stops for ERROR, CRITICAL_BATTERY, CONNECTION_LOST
 }
 
 stateMachine.onStateChange(onStateChange);
@@ -532,9 +538,9 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 | Voltage  | Status   | Action          |
 | -------- | -------- | --------------- |
-| >3.4V    | Good     | Full operation  |
-| <3.4V    | Low      | Reported as low (no state change) |
-| <3.3V    | Critical | `SESSION_START` refused |
+| ≥3.8V    | Good     | Full operation  |
+| <3.8V    | Low      | Two readings in a row: can't finish a 2-hour session (`BATTERY_LOW_VOLTAGE`, per board): orange LED, RUNNING → LOW_BATTERY, `SESSION_START` refused if either glove is low; clears at 3.9V |
+| <3.3V    | Critical | Two readings in a row: CRITICAL_BATTERY (red urgent blink), session stopped if either glove is critical; clears at 3.8V |
 
 ### Timing Constants
 

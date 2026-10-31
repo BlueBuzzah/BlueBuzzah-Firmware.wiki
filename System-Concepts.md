@@ -324,7 +324,7 @@ stateDiagram-v2
 | PAUSED   | Session paused      | Off once the current macrocycle's queued bursts finish | Holds (paused time doesn't count toward the session) | Yellow, solid |
 | STOPPING | Transitional; completes to IDLE immediately | Off | Stopped | Yellow, fast blink |
 
-The full state machine has 11 states, including `CONNECTION_LOST` (purple blink for 30s, then `IDLE`) and `PHONE_DISCONNECTED`. `CONNECTING`, `ERROR`, `LOW_BATTERY`, and `CRITICAL_BATTERY` are defined but never entered. See [BLE Protocol](BLE-Protocol#session-states).
+The full state machine has 11 states, including `CONNECTION_LOST` (purple blink for 30s, then `IDLE`) and `PHONE_DISCONNECTED`. `LOW_BATTERY` and `CRITICAL_BATTERY` are covered under [Battery Protection](#battery-protection); `CONNECTING` and `ERROR` are defined but never entered. See [BLE Protocol](BLE-Protocol#session-states).
 
 ## Safety Features
 
@@ -336,12 +336,12 @@ The full state machine has 11 states, including `CONNECTION_LOST` (purple blink 
 
 ### Battery Protection
 
-Same thresholds on both boards (v2 reads a VBAT ADC divider, v3 the DRV2605 VBAT register while motors are idle):
+Same thresholds on both boards (v2 reads a VBAT ADC divider, v3 the DRV2605 VBAT register while motors are idle). Each glove checks its battery every 60 s between pulses, and on its first idle loop after boot; the SECONDARY also checks right after it connects and pushes each reading's battery level to the PRIMARY. A 0 V no-reading never counts. Each glove's LED shows its own battery:
 
-- **Low Battery (<3.4V)**: Logged as `LOW` on the serial console; therapy continues
-- **Critical Battery (<3.3V)**: `SESSION_START` refused with `Battery too low`, no auto-start, and a running session stops (`LAST_REASON:BATTERY`). All three use the PRIMARY's own battery; a 0 V no-reading never counts, and the stop comes from its 60 s check, taken between pulses.
+- **Low Battery (<3.8V, two readings in a row)**: Too low to finish a 2-hour session. The LED turns orange (IDLE breathe, READY solid, RUNNING slow pulse, even with `THERAPY_LED_OFF`), a running session continues as `LOW_BATTERY`, and `SESSION_START` is refused with `Battery too low` (and auto-start skipped) while either glove is low. Clears at 3.9V
+- **Critical Battery (<3.3V)**: After two readings in a row the glove enters `CRITICAL_BATTERY` (red urgent blink, motors off; a critical SECONDARY plays no macrocycles), and the PRIMARY stops a running session (`LAST_REASON:BATTERY`) when either glove is critical; a bench `TEST` is never stopped. Back to `IDLE` once the glove charges to 3.8V
 
-Low battery never stops a session, and the `LOW_BATTERY` / `CRITICAL_BATTERY` states are never entered.
+Low battery never stops a session.
 
 ### Error Recovery
 
