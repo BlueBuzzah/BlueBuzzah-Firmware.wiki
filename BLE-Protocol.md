@@ -107,7 +107,7 @@ Device identity, battery, and coarse status. No arguments.
 
 ```
 Send: INFO\x04
-Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:<version>\nHW:v2\nMOTORS:4\nPROFILE:1:regular_vcr\nBATP:3.72\nBATS:3.68\nSTATUS:IDLE\n\x04
+Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:<version>\nHW:v2\nMOTORS:4\nPROFILE:1:regular_vcr\nBATP:4.02\nBATLP:NORMAL\nBATS:3.85\nBATLS:LOW\nSTATUS:IDLE\n\x04
 ```
 
 - `HW:<gen>` — hardware generation (`HW_VERSION_STRING`, `board_config.h`): `v2` (Feather nRF52840) or `v3` (XIAO ESP32-S3). This is the authoritative board identifier for apps — use it (not `MOTORS`) to distinguish hardware generations. The same generation is also broadcast pre-connect in the advertisement's manufacturer data: company ID `0xFFFF` (little-endian) + `'B'` + version byte (`0x02`/`0x03`), see `BLE_MFG_DATA_INIT` in `config.h`.
@@ -115,6 +115,7 @@ Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:<version>\nHW:v2\nMOTORS:4\nPROFILE:1:re
 - `PROFILE:<id>:<name>` — the currently loaded profile's 1-based ID and name (`ProfileManager::getCurrentProfileId()`/`getCurrentProfileName()`), e.g. `PROFILE:1:regular_vcr`. Only emitted when the profile manager is available (effectively always).
 - `HW`, `MOTORS`, and `PROFILE` immediately follow `FW` (in that order) and precede the battery keys, on every response path (including the deferred-SECONDARY-query path below).
 - `BATP`/`BATS`: PRIMARY/SECONDARY battery voltage, `%.2f`. When SECONDARY is connected, the firmware defers the response while it queries SECONDARY (internal `GET_BATTERY`, 1000 ms timeout); the SECONDARY answers with its last reading taken between pulses (up to 60&nbsp;s old, `0.00` before its first). On timeout or no SECONDARY, `BATS` is `0.00`. Any parsed command that arrives while the query is pending cancels it: the deferred INFO/BATTERY never gets a reply, and a second INFO/BATTERY starts a fresh query. `0.00` is the in-band "no reading" sentinel for both keys (`BATP:0.00` means the local measurement failed, not a dead pack — a real LiPo never reads 0 V); apps must treat `≤ 0` as "unknown".
+- `BATLP`/`BATLS`: PRIMARY/SECONDARY battery level, `NORMAL`, `LOW` or `CRITICAL`, each right after its voltage. This is the level the LED and the `SESSION_START` battery check use: low takes two readings in a row below 3.8&nbsp;V (`BATTERY_LOW_VOLTAGE`) and clears only at 3.9&nbsp;V, so a glove can read above 3.8&nbsp;V and still be `LOW`. Apps should show low from these keys, not from the voltage. Omitted when the matching voltage is `0.00`. `BATLS` is the level the SECONDARY last pushed (`NORMAL` until its first push after connecting). Firmware before these keys sends voltages only.
 - `STATUS` is a **collapsed 4-value approximation**: `IDLE`/`RUNNING`/`PAUSED`/`READY` only. Error/battery/connection states are invisible here — poll `SESSION_STATUS` for the true state.
 - Errors: none (always succeeds).
 
@@ -124,7 +125,7 @@ Battery voltages only. Same deferred-SECONDARY behavior as INFO; no `STATUS` fie
 
 ```
 Send: BATTERY\x04
-Recv: BATP:3.72\nBATS:3.68\n\x04
+Recv: BATP:4.02\nBATLP:NORMAL\nBATS:3.85\nBATLS:LOW\n\x04
 ```
 
 ### PING
@@ -380,7 +381,7 @@ Settings persist to flash (InternalFS on v2, LittleFS on v3) as binary `/setting
 
 ## Session States
 
-`SESSION_STATUS` returns the raw state-machine name. The state machine defines 11 states, but current firmware never enters two of them (`CONNECTING`, `ERROR`): nothing fires their triggers. The battery states reflect the PRIMARY's own battery; a low or critical SECONDARY shows only in `BATS` (and in a refused start or `LAST_REASON:BATTERY`).
+`SESSION_STATUS` returns the raw state-machine name. The state machine defines 11 states, but current firmware never enters two of them (`CONNECTING`, `ERROR`): nothing fires their triggers. The battery states reflect the PRIMARY's own battery; a low or critical SECONDARY shows only in `BATLS` from `INFO`/`BATTERY` (and in a refused start or `LAST_REASON:BATTERY`).
 
 | State | Meaning for the app |
 | --- | --- |
