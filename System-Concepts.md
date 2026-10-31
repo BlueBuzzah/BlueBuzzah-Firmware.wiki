@@ -339,7 +339,7 @@ The full state machine has 11 states, including `CONNECTION_LOST` (purple blink 
 Same thresholds on both boards (v2 reads a VBAT ADC divider, v3 the DRV2605 VBAT register while motors are idle):
 
 - **Low Battery (<3.4V)**: Logged as `LOW` on the serial console; therapy continues
-- **Critical Battery (<3.3V)**: `SESSION_START` refused with `Battery too low`, and a running session stops (`LAST_REASON:BATTERY`). Both use the PRIMARY's own battery; the stop comes from its 60 s check, taken between pulses.
+- **Critical Battery (<3.3V)**: `SESSION_START` refused with `Battery too low`, no auto-start, and a running session stops (`LAST_REASON:BATTERY`). All three use the PRIMARY's own battery; a 0 V no-reading never counts, and the stop comes from its 60 s check, taken between pulses.
 
 Low battery never stops a session, and the `LOW_BATTERY` / `CRITICAL_BATTERY` states are never entered.
 
