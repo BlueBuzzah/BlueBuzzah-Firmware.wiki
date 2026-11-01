@@ -153,7 +153,7 @@ if (_sampleCount >= MIN_SAMPLES && oneWay > OUTLIER_MULT * smoothedLatency) {
 ### Usage
 
 - PING/PONG probing occurs periodically during therapy
-- PRIMARY derives each macrocycle's lead time from it: 2 × smoothed one-way latency + 6 × its smoothed deviation + 15 ms overhead, clamped to 70–150 ms (`calculateAdaptiveLeadTime`; 50 ms before 3 samples)
+- PRIMARY derives each macrocycle's lead time from it: 2 × smoothed one-way latency + 6 × its smoothed deviation + 15 ms overhead, clamped to 70–150 ms (`calculateAdaptiveLeadTime`; 70 ms before 3 samples)
 - Ensures both gloves buzz within acceptable sync window
 
 ## PTP-Style Clock Synchronization
