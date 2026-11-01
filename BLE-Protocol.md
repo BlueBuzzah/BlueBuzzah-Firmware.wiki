@@ -97,7 +97,7 @@ CMD:COMMAND_NAME\nKEY1:VALUE1\nKEY2:VALUE2\n\x04
 | Debug (bare, no response) | TEST, STOP                                                            | 2      |
 | **Total**            |                                                                            | **22** |
 
-See [Known Defects](#known-defects) for the remaining open issues (two touch responses: the double EOT on every reply, and the never-entered error and connecting states).
+See [Known Defects](#known-defects) for the remaining open issues (two touch responses: the double EOT on every reply, and the never-entered connecting state).
 
 ## Command Reference
 
@@ -218,7 +218,7 @@ Recv: SESSION_STATUS:RUNNING\nELAPSED:0\nTOTAL:7200\nSESSION_ID:184467\n\x04
 
 - `TOTAL` is the session length in seconds from the active profile (correct for Custom); `ELAPSED` is always 0 here.
 - `SESSION_ID` identifies this session (see [SESSION_STATUS](#session_status)). Absent on older firmware.
-- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Secondary not connected` (therapy is bilateral, so the PRIMARY never starts alone; checked before the battery, and `INFO` shows it as `SECONDARY:0`) · `ERROR:Battery too low` (either glove's battery is low: two readings in a row below 3.8&nbsp;V, `BATTERY_LOW_VOLTAGE`, too low to finish a 2-hour session, and it clears only at 3.9&nbsp;V; the SECONDARY pushes its own level to the PRIMARY after every check; a glove with no reading yet is unknown and doesn't block the start) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses.
+- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Primary glove error` (the PRIMARY is in `ERROR`: a boot hardware fault, held until reboot) · `ERROR:Secondary glove error` (the linked SECONDARY reported a boot hardware fault) · `ERROR:Secondary not connected` (therapy is bilateral, so the PRIMARY never starts alone; checked before the battery, and `INFO` shows it as `SECONDARY:0`) · `ERROR:Battery too low` (either glove's battery is low: two readings in a row below 3.8&nbsp;V, `BATTERY_LOW_VOLTAGE`, too low to finish a 2-hour session, and it clears only at 3.9&nbsp;V; the SECONDARY pushes its own level to the PRIMARY after every check; a glove with no reading yet is unknown and doesn't block the start) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses. · `ERROR:Cannot start in current state` — the state machine refused to enter `RUNNING`; therapy doesn't start.
 - Pattern mapping nuance: the engine maps `PATTERN` `rndp`→RNDP, `sequential`→SEQUENTIAL, and `mirrored`→MIRRORED. MIRRORED is a random permutation forced identical on both hands, regardless of the `MIRROR` flag; for the other two patterns `MIRROR` decides whether the hands share a sequence.
 
 ### SESSION_PAUSE / SESSION_RESUME / SESSION_STOP
@@ -253,7 +253,7 @@ Recv: SESSION_STATUS:READY\nELAPSED:0\nTOTAL:0\nPROGRESS:0\nLAST_ID:184467\nLAST
   - `LAST_ID` — that session's `SESSION_ID`. Match on it: the summary persists in flash (`/last_session.bin`) across reboots and stays until the next session ends, so it may describe an older session than the one the phone is tracking.
   - `LAST_ELAPSED` — wall-clock seconds from start to end, pauses included (unlike `ELAPSED`). `LAST_PAUSED` — how many of those seconds were paused. Therapy delivered = `LAST_ELAPSED − LAST_PAUSED`.
   - `LAST_TOTAL` — the planned length (`TOTAL`).
-  - `LAST_REASON` — `COMPLETED` (ran to `TOTAL`), `STOPPED` (`SESSION_STOP`, a serial stop or profile change, a diagnostic command, or the PRIMARY's stop reaching the SECONDARY), `CONNECTION_LOST` (the glove-to-glove link dropped), `POWER_OFF` (v3 power switch), `BATTERY` (either glove's battery read below 3.3&nbsp;V, `BATTERY_CRITICAL_VOLTAGE`, on two checks in a row, taken between pulses; a below-threshold reading is re-checked 5&nbsp;s later), `ERROR` (reserved; never sent yet).
+  - `LAST_REASON` — `COMPLETED` (ran to `TOTAL`), `STOPPED` (`SESSION_STOP`, a serial stop or profile change, a diagnostic command, or the PRIMARY's stop reaching the SECONDARY), `CONNECTION_LOST` (the glove-to-glove link dropped), `POWER_OFF` (v3 power switch), `BATTERY` (either glove's battery read below 3.3&nbsp;V, `BATTERY_CRITICAL_VOLTAGE`, on two checks in a row, taken between pulses; a below-threshold reading is re-checked 5&nbsp;s later), `ERROR` (the linked SECONDARY reported a boot hardware fault while the session ran).
   - Not recorded: `TEST` sessions, and a session cut short by losing power without the switch (v2 has no switch; a battery pull or a crash leaves the previous summary in place).
   - Absent on older firmware.
 - Errors: none.
@@ -382,7 +382,7 @@ Settings persist to flash (InternalFS on v2, LittleFS on v3) as binary `/setting
 
 ## Session States
 
-`SESSION_STATUS` returns the raw state-machine name. The state machine defines 11 states, but current firmware never enters two of them (`CONNECTING`, `ERROR`): nothing fires their triggers. The battery states reflect the PRIMARY's own battery; a low or critical SECONDARY shows only in `BATLS` from `INFO`/`BATTERY` (and in a refused start or `LAST_REASON:BATTERY`).
+`SESSION_STATUS` returns the raw state-machine name. The state machine defines 11 states, but current firmware never enters `CONNECTING`: nothing fires its trigger. `ERROR` is entered only at boot. The battery states reflect the PRIMARY's own battery; a low or critical SECONDARY shows only in `BATLS` from `INFO`/`BATTERY` (and in a refused start or `LAST_REASON:BATTERY`).
 
 | State | Meaning for the app |
 | --- | --- |
@@ -392,9 +392,9 @@ Settings persist to flash (InternalFS on v2, LittleFS on v3) as binary `/setting
 | `RUNNING` | Therapy active |
 | `PAUSED` | Therapy paused |
 | `STOPPING` | Transitional — wait for `IDLE` |
-| `ERROR` | Fault; session terminated — **never entered** |
+| `ERROR` | Boot hardware fault on the PRIMARY: no motor driver started, the motor task failed, or (v3) fewer than 4 motors. Starts are refused (`Primary glove error`) until the glove is rebooted; nothing else leaves this state. A SECONDARY fault doesn't show here, only as `Secondary glove error` on start |
 | `LOW_BATTERY` | Session still running on a low battery (below 3.8&nbsp;V); treat as `RUNNING`. Pause, stop and completion work as from `RUNNING`; returns to `RUNNING` if the battery recovers to 3.9&nbsp;V, and a session resumed on a low battery comes back as `LOW_BATTERY` |
-| `CRITICAL_BATTERY` | Battery critical: session stopped (`LAST_REASON:BATTERY`), motors off. Returns to `IDLE` once the glove charges to 3.8&nbsp;V; no reboot needed |
+| `CRITICAL_BATTERY` | Battery critical: session stopped (`LAST_REASON:BATTERY`), motors off. Returns to `IDLE` once the glove charges to 3.8&nbsp;V; no reboot needed. Never entered from `ERROR` |
 | `CONNECTION_LOST` | SECONDARY glove link lost (authoritative signal for "second glove disconnected"). Demotes to `IDLE` after 30&nbsp;s (`CONNECTION_LOST_TIMEOUT_MS`) if the glove hasn't come back |
 | `PHONE_DISCONNECTED` | Phone link lost. Cleared when a phone connection is identified (`IDENTIFY:PHONE` or the 1000&nbsp;ms timeout), so a reconnecting app rarely sees it. Identification restores the state from before the drop, even if the session ended meanwhile (see [Known Defects](#known-defects)) |
 
@@ -427,9 +427,12 @@ Canonical list — clients mapping errors to user-facing messages must match aga
 | `Invalid parameter name or value out of range` | PARAM_SET |
 | `Therapy engine not available` | SESSION_START |
 | `Session already active` | SESSION_START |
+| `Primary glove error` | SESSION_START |
+| `Secondary glove error` | SESSION_START |
 | `Secondary not connected` | SESSION_START |
 | `Battery too low` | SESSION_START |
 | `Sync not ready` | SESSION_START |
+| `Cannot start in current state` | SESSION_START |
 | `No active session` | SESSION_PAUSE, SESSION_RESUME |
 | `Session is not paused` | SESSION_RESUME |
 | `Cannot calibrate during active session` | CALIBRATE_START |
@@ -452,7 +455,7 @@ Open issues in the current firmware; each is documented at its command or sectio
 | 2 | Oversized or queue-overflow commands are silently discarded | Commands over 255 bytes, or sent while 4 are still queued, time out with no error |
 | 3 | No BLE authentication; bare `TEST`/`STOP` reachable | Any phone in range can control the device |
 | 4 | Every reply ends with two EOT bytes | Clients splitting on EOT must ignore the empty frame |
-| 5 | Error and connecting states are never entered | `ERROR` and `CONNECTING` never appear in `SESSION_STATUS` |
+| 5 | Connecting state is never entered | `CONNECTING` never appears in `SESSION_STATUS` |
 
 ## Serial Console
 

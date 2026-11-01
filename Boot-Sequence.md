@@ -75,6 +75,11 @@ stateDiagram-v2
         LED: Red Slow Blink
     end note
 
+    IDLE --> ERROR: Boot hardware fault
+    note right of ERROR
+        LED: Red Slow Blink (until reboot)
+    end note
+
     IDLE --> READY: SECONDARY connects
     note right of READY
         LED: Solid Green (30s phone window starts)
@@ -107,6 +112,7 @@ stateDiagram-v2
 
 - Initialize motors (DRV2605s behind the TCA9548A) and battery monitor
 - LED when done: Cyan fast blink (held while BLE initializes). If a part failed: red slow blink, until the BLE stage sets the next color (check serial for `[WARNING] Some hardware initialization failed`)
+- Boot hardware fault: no finger's motor driver initialized (`[ERROR] Haptic controller initialization failed`), the motor task couldn't be created (`[ERROR] Motor task creation failed`), or on v3 fewer than 4 motors were found. Boot continues, but once the state machine starts the glove enters `ERROR`: red slow blink until reboot, and sessions are refused. A battery monitor failure isn't a fault
 
 **3. BLE Initialization**
 
@@ -212,7 +218,7 @@ stateDiagram-v2
 
 **3. Connected**
 
-- Send `IDENTIFY:SECONDARY` to PRIMARY
+- Send `IDENTIFY:SECONDARY` to PRIMARY, then `GLOVE_ERROR` if this glove has a boot hardware fault (the PRIMARY then refuses starts with `Secondary glove error`)
 - LED: Solid green (READY)
 - Monitor PRIMARY's PINGs; 6s without one counts as connection lost
 - Await commands from PRIMARY; LED pulses green while a session runs
@@ -221,7 +227,7 @@ stateDiagram-v2
 
 - No USER button: the role always comes from `/settings.bin`
 - The power controller starts first and drives the shared DRV2605 enable / TCA9548A reset line (GPIO1) high
-- Hardware init runs a motor presence probe; each connected motor buzzes about 0.5s. Fewer than 4 detected: `[ERROR] Missing/failed motor(s)` on serial and a red double blink for 5s, then boot continues and therapy patterns skip the missing motors. If the supply dipped during the probe (USB-only power), its results are discarded with a warning
+- Hardware init runs a motor presence probe; each connected motor buzzes about 0.5s. Fewer than 4 detected: `[ERROR] Missing/failed motor(s)` on serial and a red double blink for 5s, then boot continues and the glove enters `ERROR` (red slow blink until reboot). With 4 of 5 motors, therapy patterns skip the missing one. If the supply dipped during the probe (USB-only power), its results are discarded with a warning
 - With USB power present, serial prints `[POWER] USB power detected - motors still require a charged battery`
 - Power switch (GPIO3) off: motors stop, a brief orange flash, then deep sleep. Switching on again wakes the board with a full reboot through this sequence
 - The 1MHz timebase is `esp_timer` (always running); there is no radio-anchor timestamping
@@ -241,6 +247,7 @@ stateDiagram-v2
 | Low battery        | Orange | Breathe / Solid / Pulse | as IDLE / READY / RUNNING | Battery below 3.8V: those three states turn orange |
 | Critical battery   | Red    | Urgent Blink | ~3.3 Hz (150ms on/off) | Battery critical; charge the glove       |
 | BLE Failed         | Red    | Slow Blink   | 0.5 Hz               | BLE init failed                            |
+| ERROR              | Red    | Slow Blink   | 0.5 Hz               | Boot hardware fault; reboot after fixing it |
 
 ### LED Timing Diagram
 
@@ -424,12 +431,14 @@ The device has no stored role and is waiting on serial. Send `SET_ROLE:PRIMARY` 
 
 1. BLE initialization failed
 2. BLE hardware failure
+3. Boot hardware fault (`ERROR`, held until reboot): no motor driver started, the motor task failed, or on v3 fewer than 4 motors. The glove still pairs, but the phone's `SESSION_START` is refused with `Primary glove error` (or `Secondary glove error` when it's the SECONDARY) and therapy doesn't auto-start
 
 **Solutions:**
 
 1. Check serial for `[FAILURE] BLE initialization failed`
 2. Reflash firmware: `pio run -e <env> -t upload`
-3. Check serial for initialization errors
+3. Check serial for initialization errors (`[ERROR] Haptic controller initialization failed`, `[ERROR] Motor task creation failed`, `[ERROR] Missing/failed motor(s)`)
+4. v3: check the motor JST connections, then power cycle
 
 ### Purple Blinking LED
 
@@ -501,7 +510,7 @@ Connection problems recover without a power cycle:
 Initialization failures are not retried. Fix the cause, then power cycle:
 
 - BLE initialization failure (red slow blink)
-- Hardware initialization failure (motors or battery monitor)
+- Hardware initialization failure (motors or battery monitor). A motor fault holds the glove in `ERROR` (red slow blink) until it reboots
 
 ## Related Documentation
 

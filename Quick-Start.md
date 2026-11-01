@@ -101,7 +101,7 @@ Power on both devices (order and timing don't matter; PRIMARY advertises and SEC
 | 5    | Green pulse        | RUNNING: therapy auto-started after 30s with no phone |
 
 > [!WARNING]
-> There is no connection timeout. If the gloves stay on blue breathe, they haven't found each other; they keep trying indefinitely. A red slow blink means BLE initialization failed. See [Boot Sequence](Boot-Sequence) for troubleshooting.
+> There is no connection timeout. If the gloves stay on blue breathe, they haven't found each other; they keep trying indefinitely. A red slow blink means BLE initialization failed, or the glove has a boot hardware fault (`ERROR`, no motor driver or too few motors) and refuses sessions until rebooted. See [Boot Sequence](Boot-Sequence) for troubleshooting.
 
 ## 6. Test BLE Connection
 

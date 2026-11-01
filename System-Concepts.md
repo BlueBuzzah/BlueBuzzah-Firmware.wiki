@@ -324,7 +324,7 @@ stateDiagram-v2
 | PAUSED   | Session paused      | Off once the current macrocycle's queued bursts finish | Holds (paused time doesn't count toward the session) | Yellow, solid |
 | STOPPING | Transitional; completes to IDLE immediately | Off | Stopped | Yellow, fast blink |
 
-The full state machine has 11 states, including `CONNECTION_LOST` (purple blink for 30s, then `IDLE`) and `PHONE_DISCONNECTED`. `LOW_BATTERY` and `CRITICAL_BATTERY` are covered under [Battery Protection](#battery-protection); `CONNECTING` and `ERROR` are defined but never entered. See [BLE Protocol](BLE-Protocol#session-states).
+The full state machine has 11 states, including `CONNECTION_LOST` (purple blink for 30s, then `IDLE`) and `PHONE_DISCONNECTED`. `LOW_BATTERY` and `CRITICAL_BATTERY` are covered under [Battery Protection](#battery-protection); `ERROR` is covered under [Error Recovery](#error-recovery); `CONNECTING` is defined but never entered. See [BLE Protocol](BLE-Protocol#session-states).
 
 ## Safety Features
 
@@ -348,6 +348,7 @@ Low battery never stops a session.
 - LED indicators for boot init failures (red slow blink) and loss of the peer glove (purple)
 - Graceful degradation when possible: boot continues after a hardware init failure, and a session starts with degraded timing if sync never converges
 - A failed BLE init needs a restart
+- A boot hardware fault (no motor driver, no motor task, or on v3 fewer than 4 motors) puts the glove in `ERROR`: red slow blink until reboot, motors off. Sessions and auto-start are refused while either glove is in `ERROR` (`Primary glove error` / `Secondary glove error`); a faulty SECONDARY reports it with `GLOVE_ERROR` when it connects
 
 ## Related Documentation
 

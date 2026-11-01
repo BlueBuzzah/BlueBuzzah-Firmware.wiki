@@ -225,11 +225,11 @@ stateDiagram-v2
 
     state "Rules defined, never triggered" as unused {
         CONNECTING
-        ERROR
     }
 
     READY --> RUNNING: START_SESSION
     IDLE --> RUNNING: START_SESSION
+    IDLE --> ERROR: ERROR_OCCURRED (boot fault)
     STOPPING --> IDLE: STOPPED
     RUNNING --> CONNECTION_LOST: DISCONNECTED
     PAUSED --> CONNECTION_LOST: DISCONNECTED
@@ -246,7 +246,7 @@ stateDiagram-v2
     PHONE_DISCONNECTED --> LOW_BATTERY: PHONE_RECONNECTED (previous state)
     LOW_BATTERY --> CRITICAL_BATTERY: BATTERY_CRITICAL (any state)
     CRITICAL_BATTERY --> IDLE: BATTERY_OK (charged)
-    ERROR --> IDLE: RESET
+    ERROR --> IDLE: RESET (never fired)
 ```
 
 Notes (`src/state_machine.cpp`, `src/main.cpp`):
@@ -254,8 +254,8 @@ Notes (`src/state_machine.cpp`, `src/main.cpp`):
 - A session that ends (STOP or duration reached) fires `STOP_SESSION` then `STOPPED`, landing in IDLE. `loop()` then promotes IDLE to READY with `CONNECTED` while the peer glove is still sending keepalives.
 - CONNECTION_LOST returns to READY when the link comes back (`CONNECTED`), or drops to IDLE after `CONNECTION_LOST_TIMEOUT_MS` (30s) without peer traffic. Scanning/advertising for the peer continues either way.
 - `PHONE_DISCONNECTED` is PRIMARY-only and informational; `PHONE_RECONNECTED` restores the previous state. A session that ends meanwhile (`STOP_SESSION`/`STOPPED`) or a glove-link loss (`DISCONNECTED`) leaves it, so a reconnecting phone never sees a finished session as `RUNNING`.
-- CONNECTING and ERROR have transition rules (`ERROR_OCCURRED` from any state, `RESET`/`FORCED_SHUTDOWN` to IDLE) but no firmware code fires those triggers.
-- The battery states follow this glove's own battery level: `reconcileBatteryState()` runs every loop pass. RUNNING becomes LOW_BATTERY after two readings below 3.8 V (`BATTERY_WARNING`) and returns at 3.9 V (`BATTERY_OK`); LOW_BATTERY otherwise behaves like RUNNING, and a session resumed on a low battery goes RUNNING, then LOW_BATTERY. Two critical readings (< 3.3 V) fire `BATTERY_CRITICAL` from any state except during a bench `TEST` (a critical SECONDARY acknowledges macrocycles but plays none), and `BATTERY_OK` returns CRITICAL_BATTERY to IDLE once the glove charges to 3.8 V. Across the pair, `SESSION_START` is refused with `Battery too low` and auto-start skipped while either glove is low, and the PRIMARY stops a running session (`LAST_REASON:BATTERY`) when either glove is critical; it knows the SECONDARY's level from the SECONDARY's `BATRESPONSE` pushes.
+- CONNECTING has transition rules but nothing enters it. ERROR is entered once, at boot (`setup()` fires `ERROR_OCCURRED` after BLE init), when the glove has a hardware fault: no finger's motor driver initialized, the motor task couldn't be created, or the v3 motor probe found fewer than 4 motors (a probe skipped because the supply dipped doesn't count; a battery monitor failure doesn't either). Nothing fires `RESET`/`FORCED_SHUTDOWN`, so ERROR holds until reboot: red slow blink, sessions refused (`Primary glove error`). A SECONDARY in ERROR sends `GLOVE_ERROR` after `IDENTIFY:SECONDARY` and acknowledges macrocycles but plays none; the PRIMARY then refuses starts (`Secondary glove error`) and ends a running session with `LAST_REASON:ERROR`.
+- The battery states follow this glove's own battery level: `reconcileBatteryState()` runs every loop pass. RUNNING becomes LOW_BATTERY after two readings below 3.8 V (`BATTERY_WARNING`) and returns at 3.9 V (`BATTERY_OK`); LOW_BATTERY otherwise behaves like RUNNING, and a session resumed on a low battery goes RUNNING, then LOW_BATTERY. Two critical readings (< 3.3 V) fire `BATTERY_CRITICAL` from any state except ERROR or during a bench `TEST` (a critical SECONDARY acknowledges macrocycles but plays none), and `BATTERY_OK` returns CRITICAL_BATTERY to IDLE once the glove charges to 3.8 V. Across the pair, `SESSION_START` is refused with `Battery too low` and auto-start skipped while either glove is low (both are also skipped while either glove is in ERROR), and the PRIMARY stops a running session (`LAST_REASON:BATTERY`) when either glove is critical; it knows the SECONDARY's level from the SECONDARY's `BATRESPONSE` pushes.
 
 ### State Descriptions
 
@@ -267,7 +267,7 @@ Notes (`src/state_machine.cpp`, `src/main.cpp`):
 | RUNNING            | 3     | Active therapy session       |
 | PAUSED             | 4     | Session paused               |
 | STOPPING           | 5     | Session ending               |
-| ERROR              | 6     | Error condition (not currently entered) |
+| ERROR              | 6     | Boot hardware fault; held until reboot |
 | LOW_BATTERY        | 7     | Session running on a low battery |
 | CRITICAL_BATTERY   | 8     | Battery critical; stopped until charged |
 | CONNECTION_LOST    | 9     | PRIMARY-SECONDARY link lost  |
@@ -485,6 +485,7 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 - No stored role: blocks with orange slow blink until `SET_ROLE` arrives over serial
 - Hardware (I2C/haptic) or BLE initialization failure: red slow blink, boot continues (after a hardware failure the BLE stage replaces it with the next color)
 - v3 motor presence check finds fewer than 4 motors: red double blink for 5s, boot continues
+- Boot hardware fault (no motor driver, no motor task, or fewer than 4 motors): the glove enters ERROR after BLE init, red slow blink until reboot, sessions refused
 
 **Level 2: Recoverable Errors** (Stop or log, then continue)
 

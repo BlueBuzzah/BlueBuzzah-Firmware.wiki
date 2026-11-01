@@ -37,6 +37,7 @@ These glove↔glove messages are plain strings, not `SyncCommand` frames (`main.
 | Message | Direction | Purpose |
 |---------|-----------|---------|
 | `IDENTIFY:SECONDARY` | S→P | Handshake on connect (see [BLE Protocol](BLE-Protocol#connection-model)) |
+| `GLOVE_ERROR` | S→P | Sent right after `IDENTIFY:SECONDARY` only when the SECONDARY has a boot hardware fault (it is in `ERROR` until reboot). The PRIMARY clears the flag on every SECONDARY connect; while it is set, the PRIMARY refuses starts (`Secondary glove error`) and ends a running session (not a bench `TEST`) with `LAST_REASON:ERROR` |
 | `GET_BATTERY` | P→S | Request SECONDARY battery voltage for `INFO`/`BATTERY` |
 | `BATRESPONSE:<volts>` | S→P | Reply to `GET_BATTERY`: the SECONDARY's last reading taken between pulses, `%.2f` (`0.00` before its first) |
 | `BATRESPONSE:<volts>\|<level>` | S→P | Pushed after every SECONDARY battery check taken between pulses (every 60&nbsp;s, and right after it connects) with its own battery level: `0` normal, `1` low, `2` critical. The PRIMARY refuses starts on a low SECONDARY and ends the session on a critical one |
@@ -302,7 +303,7 @@ Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event,
 
 - SECONDARY rejects the whole frame when `count` is 0 or exceeds `MACROCYCLE_MAX_EVENTS` (12 on v2, 15 on v3), when fewer events follow than `count` says, or when anything follows the last event. A rejected frame plays nothing and gets no `MC_ACK`.
 - A frame that parses but whose `baseTime + offset` lands more than 5 seconds from the SECONDARY's clock plays nothing but **is** acknowledged, so PRIMARY does not retry.
-- A SECONDARY in `CRITICAL_BATTERY` acknowledges each frame but plays nothing, until the PRIMARY ends the session.
+- A SECONDARY in `CRITICAL_BATTERY` or `ERROR` acknowledges each frame but plays nothing, until the PRIMARY ends the session.
 - Individual events with amplitude 0 or a finger index ≥ the SECONDARY's motor count are skipped; the rest of the frame plays.
 - If PRIMARY can't queue a macrocycle for the SECONDARY (serialization fails or the BLE TX queue refuses it), it skips that macrocycle locally too, so one hand never plays alone.
 - On the SECONDARY, a new macrocycle replaces any events still queued from the previous one.
