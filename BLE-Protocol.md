@@ -107,7 +107,7 @@ Device identity, battery, and coarse status. No arguments.
 
 ```
 Send: INFO\x04
-Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:<version>\nHW:v2\nMOTORS:4\nPROFILE:1:regular_vcr\nBATP:4.02\nBATLP:NORMAL\nBATS:3.85\nBATLS:LOW\nSTATUS:IDLE\n\x04
+Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:<version>\nHW:v2\nMOTORS:4\nPROFILE:1:regular_vcr\nBATP:4.02\nBATLP:NORMAL\nSECONDARY:1\nBATS:3.85\nBATLS:LOW\nSTATUS:IDLE\n\x04
 ```
 
 - `HW:<gen>` — hardware generation (`HW_VERSION_STRING`, `board_config.h`): `v2` (Feather nRF52840) or `v3` (XIAO ESP32-S3). This is the authoritative board identifier for apps — use it (not `MOTORS`) to distinguish hardware generations. The same generation is also broadcast pre-connect in the advertisement's manufacturer data: company ID `0xFFFF` (little-endian) + `'B'` + version byte (`0x02`/`0x03`), see `BLE_MFG_DATA_INIT` in `config.h`.
@@ -116,6 +116,7 @@ Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:<version>\nHW:v2\nMOTORS:4\nPROFILE:1:re
 - `HW`, `MOTORS`, and `PROFILE` immediately follow `FW` (in that order) and precede the battery keys, on every response path (including the deferred-SECONDARY-query path below).
 - `BATP`/`BATS`: PRIMARY/SECONDARY battery voltage, `%.2f`. When SECONDARY is connected, the firmware defers the response while it queries SECONDARY (internal `GET_BATTERY`, 1000 ms timeout); the SECONDARY answers with its last reading taken between pulses (up to 60&nbsp;s old, `0.00` before its first). On timeout or no SECONDARY, `BATS` is `0.00`. Any parsed command that arrives while the query is pending cancels it: the deferred INFO/BATTERY never gets a reply, and a second INFO/BATTERY starts a fresh query. `0.00` is the in-band "no reading" sentinel for both keys (`BATP:0.00` means the local measurement failed, not a dead pack — a real LiPo never reads 0 V); apps must treat `≤ 0` as "unknown".
 - `BATLP`/`BATLS`: PRIMARY/SECONDARY battery level, `NORMAL`, `LOW` or `CRITICAL`, each right after its voltage. This is the level the LED and the `SESSION_START` battery check use: low takes two readings in a row below 3.8&nbsp;V (`BATTERY_LOW_VOLTAGE`) and clears only at 3.9&nbsp;V, so a glove can read above 3.8&nbsp;V and still be `LOW`. Apps should show low from these keys, not from the voltage. Omitted when the matching voltage is `0.00`. `BATLS` is the level the SECONDARY last pushed (`NORMAL` until its first push after connecting). Firmware before these keys sends voltages only.
+- `SECONDARY:<0|1>` — whether the SECONDARY is linked to the PRIMARY right now (`1`) or not (`0`), read before the battery query, so it's right even when `BATS` is `0.00` from a timeout. Right after `BATP`/`BATLP`, on every response path. `SESSION_START` is refused while it's `0`. Firmware before this key sends nothing; apps can only guess the link from `BATS`.
 - `STATUS` is a **collapsed 4-value approximation**: `IDLE`/`RUNNING`/`PAUSED`/`READY` only. Error/battery/connection states are invisible here — poll `SESSION_STATUS` for the true state.
 - Errors: none (always succeeds).
 
@@ -208,7 +209,7 @@ The separation is structural: `settings.bin` holds a single parameter block for 
 
 ### SESSION_START
 
-Starts a therapy session using the current profile. Notifies SECONDARY if connected.
+Starts a therapy session using the current profile, on both gloves. Refused unless the SECONDARY is connected.
 
 ```
 Send: SESSION_START\x04
@@ -217,7 +218,7 @@ Recv: SESSION_STATUS:RUNNING\nELAPSED:0\nTOTAL:7200\nSESSION_ID:184467\n\x04
 
 - `TOTAL` is the session length in seconds from the active profile (correct for Custom); `ELAPSED` is always 0 here.
 - `SESSION_ID` identifies this session (see [SESSION_STATUS](#session_status)). Absent on older firmware.
-- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Battery too low` (either glove's battery is low: two readings in a row below 3.8&nbsp;V, `BATTERY_LOW_VOLTAGE`, too low to finish a 2-hour session, and it clears only at 3.9&nbsp;V; the SECONDARY pushes its own level to the PRIMARY after every check; a glove with no reading yet is unknown and doesn't block the start) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses.
+- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Secondary not connected` (therapy is bilateral, so the PRIMARY never starts alone; checked before the battery, and `INFO` shows it as `SECONDARY:0`) · `ERROR:Battery too low` (either glove's battery is low: two readings in a row below 3.8&nbsp;V, `BATTERY_LOW_VOLTAGE`, too low to finish a 2-hour session, and it clears only at 3.9&nbsp;V; the SECONDARY pushes its own level to the PRIMARY after every check; a glove with no reading yet is unknown and doesn't block the start) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses.
 - Pattern mapping nuance: the engine maps `PATTERN` `rndp`→RNDP, `sequential`→SEQUENTIAL, and `mirrored`→MIRRORED. MIRRORED is a random permutation forced identical on both hands, regardless of the `MIRROR` flag; for the other two patterns `MIRROR` decides whether the hands share a sequence.
 
 ### SESSION_PAUSE / SESSION_RESUME / SESSION_STOP
@@ -426,6 +427,7 @@ Canonical list — clients mapping errors to user-facing messages must match aga
 | `Invalid parameter name or value out of range` | PARAM_SET |
 | `Therapy engine not available` | SESSION_START |
 | `Session already active` | SESSION_START |
+| `Secondary not connected` | SESSION_START |
 | `Battery too low` | SESSION_START |
 | `Sync not ready` | SESSION_START |
 | `No active session` | SESSION_PAUSE, SESSION_RESUME |

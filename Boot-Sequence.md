@@ -122,7 +122,7 @@ stateDiagram-v2
 **5. Phone Window (30s)**
 
 - Phone connects: window cancelled; the app starts sessions
-- No phone after 30s: therapy auto-starts with the current profile. If clock sync isn't valid yet, it retries every second and starts anyway after 10 tries
+- No phone after 30s: therapy auto-starts with the current profile. If clock sync isn't valid yet, it retries every second and starts anyway after 10 tries. A retry that finds the SECONDARY gone doesn't start
 - LED during therapy: green pulse (off when `THERAPY_LED_OFF` is enabled)
 - SECONDARY disconnects during the window: window cancelled; a reconnect opens a new one
 
