@@ -37,7 +37,7 @@ These glove↔glove messages are plain strings, not `SyncCommand` frames (`main.
 | Message | Direction | Purpose |
 |---------|-----------|---------|
 | `IDENTIFY:SECONDARY` | S→P | Handshake on connect (see [BLE Protocol](BLE-Protocol#connection-model)) |
-| `GLOVE_ERROR` | S→P | Sent right after `IDENTIFY:SECONDARY` only when the SECONDARY has a boot hardware fault (it is in `ERROR` until reboot). The PRIMARY clears the flag on every SECONDARY connect; while it is set, the PRIMARY refuses starts (`Secondary glove error`) and ends a running session (not a bench `TEST`) with `LAST_REASON:ERROR` |
+| `GLOVE_ERROR` | S→P | Sent right after `IDENTIFY:SECONDARY`, and again with every battery check, only when the SECONDARY has a boot hardware fault (it is in `ERROR` until reboot). The PRIMARY ignores it from any link but the SECONDARY's. The PRIMARY clears the flag on every SECONDARY connect; while it is set, the PRIMARY refuses starts (`Secondary glove error`) and ends a running session (not a bench `TEST`) with `LAST_REASON:ERROR` |
 | `GET_BATTERY` | P→S | Request SECONDARY battery voltage for `INFO`/`BATTERY` |
 | `BATRESPONSE:<volts>` | S→P | Reply to `GET_BATTERY`: the SECONDARY's last reading taken between pulses, `%.2f` (`0.00` before its first) |
 | `BATRESPONSE:<volts>\|<level>` | S→P | Pushed after every SECONDARY battery check taken between pulses (every 60&nbsp;s, and right after it connects) with its own battery level: `0` normal, `1` low, `2` critical. The PRIMARY refuses starts on a low SECONDARY and ends the session on a critical one |

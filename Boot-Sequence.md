@@ -218,7 +218,7 @@ stateDiagram-v2
 
 **3. Connected**
 
-- Send `IDENTIFY:SECONDARY` to PRIMARY, then `GLOVE_ERROR` if this glove has a boot hardware fault (the PRIMARY then refuses starts with `Secondary glove error`)
+- Send `IDENTIFY:SECONDARY` to PRIMARY, then `GLOVE_ERROR` if this glove has a boot hardware fault (repeated with every battery check; the PRIMARY then refuses starts with `Secondary glove error`)
 - LED: Solid green (READY)
 - Monitor PRIMARY's PINGs; 6s without one counts as connection lost
 - Await commands from PRIMARY; LED pulses green while a session runs

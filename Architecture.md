@@ -378,8 +378,9 @@ sequenceDiagram
     participant H as Haptic Controller
 
     U->>MC: SESSION_START
+    MC->>MC: transition(START_SESSION), or ERROR:Cannot start in current state
     MC->>TE: startSession(duration, pattern, timeOn, timeOff, ...)
-    MC->>MC: transition(START_SESSION), send START_SESSION to SECONDARY
+    MC->>MC: send START_SESSION to SECONDARY
     MC->>U: SESSION_STATUS:RUNNING
 
     loop Until session duration reached
