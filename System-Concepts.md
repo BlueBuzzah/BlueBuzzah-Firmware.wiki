@@ -117,7 +117,7 @@ The key challenge: Both hands must feel simultaneous stimulation.
 
 3. **Hardware Timebase**
    - All sync timestamps come from a 1MHz free-running counter, giving true 1µs resolution: nRF52840 TIMER4 + HFXO crystal on v2, `esp_timer_get_time()` on v3
-   - PRIMARY schedules every event at an absolute `baseTime` = now + adaptive lead time (70-150ms from measured RTT; the 70ms minimum until 3 RTT samples are in, e.g. right after an auto-start or a PHY change resets the RTT statistics); SECONDARY converts it to its own clock with the offset carried in the `MC` message
+   - PRIMARY schedules every event at an absolute `baseTime` = now + adaptive lead time (70-150ms from measured RTT; the 70ms minimum until the first RTT sample is in, e.g. right after an auto-start or a PHY change resets the RTT statistics); SECONDARY converts it to its own clock with the offset carried in the `MC` message
    - PING/PONG runs every 70ms until sync is valid (~350ms after the gloves connect), then 1Hz when idle and 4Hz during therapy for tighter drift tracking
 
 See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algorithm and quality filtering.
