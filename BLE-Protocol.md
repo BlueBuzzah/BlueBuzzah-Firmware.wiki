@@ -349,7 +349,7 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 > [!IMPORTANT]
 > `TYPE`, `FREQ`, and `PATTERN` are accepted by `ProfileManager::setParameter` but rejected by the `PROFILE_CUSTOM`/`PARAM_SET` handlers whenever Custom is the active profile — and Custom is the only editable profile. In practice this means **they cannot be set over BLE at all**. They are listed here because they still appear in `PROFILE_GET` output.
 >
-> `FREQ` in particular is inert: the profile field is stored and reported, but never reaches the DRV2605. Burst frequency is fixed at 250 Hz.
+> `FREQ` in particular is inert: the profile field is stored and reported, but never reaches the DRV2605. Burst frequency is 250 Hz, except Custom vCR, which randomizes it between 210 and 255 Hz.
 
 > [!NOTE]
 > `AMPMIN` and `AMPMAX` are cross-checked against each other. Because keys are applied **in order**, a client moving the whole amplitude window must order its writes so the window is widened first — e.g. going from 30/70 to 80/100, send `AMPMAX:100` before `AMPMIN:80`, otherwise `AMPMIN:80` is rejected against the still-stored max of 70. Every valid target pair is reachable in two writes, but only in the correct order.
