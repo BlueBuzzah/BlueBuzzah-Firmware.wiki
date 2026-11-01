@@ -318,12 +318,11 @@ SECONDARY's acknowledgement carries no payload. Its always-present timestamp fie
 
 ### Frequency Randomization
 
-**Not active in current firmware.** The engine can randomize motor frequency per finger at the start of each pattern and carry it in each event's `fo` field, but nothing calls `TherapyEngine::setFrequencyRandomization(enabled, minHz, maxHz)`. The Custom profile's `frequencyRandomization` flag is never applied, so every event carries 250 Hz (`fo=10`) on every profile.
+Each session start applies the profile's `frequencyRandomization` flag. Only Custom vCR has it on; every other profile carries 250 Hz (`fo=10`).
 
-When enabled, the mechanism is:
-
-- PRIMARY draws `freq = frequencyMin + random(0, steps+1) × 5`, where `steps = (frequencyMax − frequencyMin) / 5`.
-- The engine's default range is **210-260 Hz** in 5 Hz steps.
+- PRIMARY draws `freq = frequencyMin + random(0, steps) × 5`, where `steps = (frequencyMax − frequencyMin) / 5`, so the upper bound is excluded.
+- Custom vCR's range is 210-260 Hz, so bursts play at **210-255 Hz** in 5 Hz steps.
+- Each glove's motor task writes the event's frequency to the driver's LRA period register while it prepares the burst, off the activation's critical path.
 - Each finger gets an independent random frequency, encoded as `fo` in the `MC` event and decoded by SECONDARY. There is no `BUZZ` traffic.
 
 ## Keepalive Protocol

@@ -261,9 +261,9 @@ gantt
 | 5   | Gentle      | 15%    | Yes    | Lower amplitude (30-70%), sequential           |
 | 6   | Quick Test  | 23.5%  | Yes    | 5-minute session for testing                   |
 
-### Custom vCR Frequency Randomization (not active)
+### Custom vCR Frequency Randomization
 
-The Custom vCR profile sets a frequency-randomization flag (210-260 Hz in 5 Hz steps, per finger, per pattern), and the therapy engine has the code path, but the firmware never enables it. Every burst on every profile runs at 250 Hz.
+The Custom vCR profile randomizes motor frequency per finger, per pattern: 210-255 Hz in 5 Hz steps, like the original firmware's `randrange(210, 260, 5)`. Both gloves play each burst at the same frequency, carried in the macrocycle. Every other profile runs at 250 Hz.
 
 ### Custom Parameters
 

@@ -374,7 +374,7 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 | 5 | `gentle` | Gentle — lower amplitude | 250 | 80/87 | 15% | 30–70 | 60 min | sequential | yes |
 | 6 | `quick_test` | Quick test — 5 minutes | 250 | 100/67 | 23.5% | 50–100 | 5 min | rndp | yes |
 
-Profile 4 is the only profile `PROFILE_CUSTOM` and `PARAM_SET` will edit; the values above are its first-use defaults, restored by `FACTORY_RESET`. Burst frequency is fixed at 250 Hz on every profile. Every profile's `FINGERS` defaults to the board's motor count (4 on v2, 5 on v3).
+Profile 4 is the only profile `PROFILE_CUSTOM` and `PARAM_SET` will edit; the values above are its first-use defaults, restored by `FACTORY_RESET`. Burst frequency is 250 Hz on every profile except Custom vCR, which randomizes each finger per pattern between 210 and 255 Hz. Every profile's `FINGERS` defaults to the board's motor count (4 on v2, 5 on v3).
 
 `SESSION_START` drives each profile's configured `AMP` range: a session runs at a fixed amplitude when min and max are equal, and randomises per burst within the range otherwise.
 
