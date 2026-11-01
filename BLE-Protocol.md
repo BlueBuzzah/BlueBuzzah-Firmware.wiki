@@ -122,7 +122,7 @@ Recv: ROLE:PRIMARY\nNAME:BlueBuzzah\nFW:<version>\nHW:v2\nMOTORS:4\nPROFILE:1:re
 
 ### BATTERY
 
-Battery voltages only. Same deferred-SECONDARY behavior as INFO; no `STATUS` field.
+Battery voltages and levels only (`BATLP`/`BATLS` as in INFO). Same deferred-SECONDARY behavior as INFO; no `SECONDARY` or `STATUS` field.
 
 ```
 Send: BATTERY\x04
@@ -253,7 +253,7 @@ Recv: SESSION_STATUS:READY\nELAPSED:0\nTOTAL:0\nPROGRESS:0\nLAST_ID:184467\nLAST
   - `LAST_ID` — that session's `SESSION_ID`. Match on it: the summary persists in flash (`/last_session.bin`) across reboots and stays until the next session ends, so it may describe an older session than the one the phone is tracking.
   - `LAST_ELAPSED` — wall-clock seconds from start to end, pauses included (unlike `ELAPSED`). `LAST_PAUSED` — how many of those seconds were paused. Therapy delivered = `LAST_ELAPSED − LAST_PAUSED`.
   - `LAST_TOTAL` — the planned length (`TOTAL`).
-  - `LAST_REASON` — `COMPLETED` (ran to `TOTAL`), `STOPPED` (`SESSION_STOP`, a serial stop or profile change, a diagnostic command, or the PRIMARY's stop reaching the SECONDARY), `CONNECTION_LOST` (the glove-to-glove link dropped), `POWER_OFF` (v3 power switch), `BATTERY` (either glove's battery read below 3.3&nbsp;V, `BATTERY_CRITICAL_VOLTAGE`, on two 60&nbsp;s checks in a row, which run between pulses), `ERROR` (reserved; never sent yet).
+  - `LAST_REASON` — `COMPLETED` (ran to `TOTAL`), `STOPPED` (`SESSION_STOP`, a serial stop or profile change, a diagnostic command, or the PRIMARY's stop reaching the SECONDARY), `CONNECTION_LOST` (the glove-to-glove link dropped), `POWER_OFF` (v3 power switch), `BATTERY` (either glove's battery read below 3.3&nbsp;V, `BATTERY_CRITICAL_VOLTAGE`, on two checks in a row, taken between pulses; a below-threshold reading is re-checked 5&nbsp;s later), `ERROR` (reserved; never sent yet).
   - Not recorded: `TEST` sessions, and a session cut short by losing power without the switch (v2 has no switch; a battery pull or a crash leaves the previous summary in place).
   - Absent on older firmware.
 - Errors: none.
