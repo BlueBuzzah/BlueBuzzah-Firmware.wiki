@@ -325,7 +325,23 @@ profiles.loadProfileByName("noisy_vcr");
             └── Port 4: DRV2605 (Thumb)   @ 0x5A   (v3 only)
 ```
 
-Mux channel = finger index (`MAX_ACTUATORS` is 4 on v2, 5 on v3). On v3, GPIO1 is the shared enable for all DRV2605s and the mux reset: toggling it resets every driver register. v3 motor ports are silk-labeled in reverse (firmware finger N drives the port labeled 5 − N).
+The diagram shows v3, where mux channel = finger index. `MAX_ACTUATORS` is 4 on v2, 5 on v3. On v3, GPIO1 is the shared enable for all DRV2605s and the mux reset: toggling it resets every driver register. v3 motor ports are silk-labeled in reverse (firmware finger N drives the port labeled 5 − N).
+
+#### v2 finger-to-channel mapping
+
+On v2 the firmware drives finger N on mux channel 3 − N (`FINGER_CHANNEL()` in `board_config.h`). Every channel select (`selectChannel()`, `selectChannelPersistent()`) goes through it, so the rest of the firmware, the BLE protocol and the apps only ever see finger numbers (0 = index).
+
+| Finger | v2 mux channel | v3 mux channel |
+|--------|----------------|----------------|
+| 0 Index | 3 | 0 |
+| 1 Middle | 2 | 1 |
+| 2 Ring | 1 | 2 |
+| 3 Pinky | 0 | 3 |
+| 4 Thumb | n/a | 4 |
+
+Why: the v2 PCB routes mux channel 0 to the pinky pads and channel 3 to the index pads, and v2 gloves were built that way on both hands. The original CircuitPython firmware never named fingers. It drove channels 0–3 as interchangeable motors in random order, so the order didn't matter. The current firmware gives each finger an identity. `CALIBRATE_BUZZ` (the apps' Test Motors) buzzes a named finger, and a profile with fewer fingers uses fingers 0 to N − 1. With channel = finger on v2, Test Motors' Index button buzzed the pinky, and a 3-finger profile dropped the index instead of the pinky. Mapping in firmware fixes existing v2 gloves without rewiring them. Both hands are wired alike, so the mapping is the same on PRIMARY and SECONDARY, and the bilateral finger pairing is unchanged.
+
+v3 needs no mapping: its PCB routes channel N to finger N, and only its JST silk labels run in reverse.
 
 ### DRV2605 Configuration
 
