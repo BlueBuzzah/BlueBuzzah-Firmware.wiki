@@ -5,7 +5,7 @@ BlueBuzzah firmware architecture using Clean Architecture principles. One codeba
 | Board | PlatformIO env | MCU | Motors | BLE stack |
 | ----- | -------------- | --- | ------ | --------- |
 | v2: Adafruit Feather nRF52840 Express | `adafruit_feather_nrf52840` | nRF52840 | 4 | Bluefruit (SoftDevice) |
-| v3: PentaBuzzer (Seeed XIAO ESP32-S3) | `pentabuzzer_esp32s3` | ESP32-S3 | 5 (adds thumb) | NimBLE |
+| v3 (ESP32-S3-WROOM-1U-N8R8) | `pentabuzzer_esp32s3` | ESP32-S3 | 5 (adds thumb) | NimBLE |
 
 **Platform**: Arduino C++20 with PlatformIO
 **Board selection**: build macro (`BOARD_BLUEBUZZAH_NRF52` / `BOARD_PENTABUZZER_ESP32S3`) set per env in `platformio.ini`; per-board pins and `MAX_ACTUATORS` live in `include/board_config.h`
@@ -98,7 +98,7 @@ BlueBuzzah-Firmware/
 │   ├── ble_manager_nrf52.cpp  # Bluefruit backend (v2)
 │   ├── ble_manager_esp32.cpp  # NimBLE backend (v3)
 │   ├── fs_backend_{nrf52,esp32,mock}.cpp       # InternalFS / LittleFS / in-memory
-│   ├── power_controller_{nrf52,esp32}.cpp      # No-op / PentaBuzzer power path
+│   ├── power_controller_{nrf52,esp32}.cpp      # No-op / v3 power path
 │   └── [other module implementations]
 ├── scripts/                    # package_penta.py (v3 release package)
 └── test/                       # Unit tests (Unity framework)
@@ -534,7 +534,7 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 ### Pin Assignments
 
-| Function    | v2 (Feather nRF52840) | v3 (XIAO ESP32-S3) | Notes           |
+| Function    | v2 (Feather nRF52840) | v3 (ESP32-S3-WROOM-1U-N8R8) | Notes           |
 | ----------- | --------------------- | ------------------ | --------------- |
 | I2C SDA     | 22 (`PIN_WIRE_SDA`)   | GPIO5              | Data line       |
 | I2C SCL     | 23 (`PIN_WIRE_SCL`)   | GPIO6              | Clock line      |

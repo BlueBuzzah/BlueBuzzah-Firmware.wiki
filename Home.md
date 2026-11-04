@@ -1,6 +1,6 @@
 # BlueBuzzah Firmware Wiki
 
-Technical documentation for the BlueBuzzah bilateral haptic therapy gloves implementing vibrotactile Coordinated Reset (vCR) therapy. One firmware codebase supports two hardware generations: v2 (Adafruit Feather nRF52840, 4 motors) and v3 (PentaBuzzer, Seeed XIAO ESP32-S3, 5 motors).
+Technical documentation for the BlueBuzzah bilateral haptic therapy gloves implementing vibrotactile Coordinated Reset (vCR) therapy. One firmware codebase supports two hardware generations: v2 (Adafruit Feather nRF52840, 4 motors) and v3 (ESP32-S3-WROOM-1U-N8R8, 5 motors).
 
 ## Quick Navigation
 
@@ -70,9 +70,9 @@ Both gloves run **identical firmware**. Role is set over USB serial (`SET_ROLE`,
 
 ### Hardware Generations
 
-| Specification           | v2                                                 | v3 (PentaBuzzer)                                        |
+| Specification           | v2                                                 | v3                                                      |
 | ----------------------- | -------------------------------------------------- | ------------------------------------------------------- |
-| **Board**               | Adafruit Feather nRF52840 Express                  | Seeed XIAO ESP32-S3                                     |
+| **Board**               | Adafruit Feather nRF52840 Express                  | ESP32-S3-WROOM-1U-N8R8                                  |
 | **PlatformIO env**      | `adafruit_feather_nrf52840`                        | `pentabuzzer_esp32s3`                                   |
 | **Framework / BLE stack** | Arduino, Adafruit nRF52 BSP (Bluefruit)          | Arduino ESP32 (pioarduino), NimBLE-Arduino              |
 | **Haptic Drivers**      | 4x DRV2605 via TCA9548A I2C mux                    | 5x DRV2605 via TCA9548A I2C mux                         |

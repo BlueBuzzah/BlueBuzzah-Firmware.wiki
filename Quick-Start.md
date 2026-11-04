@@ -15,9 +15,9 @@ Get the BlueBuzzah firmware running on your hardware in minutes.
 - 2x LiPo batteries (3.7V, 500mAh+ recommended)
 - Wiring and connectors
 
-**v3 (PentaBuzzer)**:
+**v3**:
 
-- 2x PentaBuzzer boards (Seeed XIAO ESP32-S3; TCA9548A and 5x DRV2605 on board)
+- 2x v3 boards (ESP32-S3-WROOM-1U-N8R8; TCA9548A and 5x DRV2605 on board)
 - 10x LRA motors (5 per glove: index, middle, ring, pinky, thumb)
 - 2x LiPo batteries (3.7V). Motors run from the battery, not USB, so a USB-only bench boot can't drive them
 
@@ -43,7 +43,7 @@ cd BlueBuzzah-Firmware
 # v2: Feather nRF52840
 pio run -e adafruit_feather_nrf52840
 
-# v3: PentaBuzzer (XIAO ESP32-S3)
+# v3 (ESP32-S3-WROOM-1U-N8R8)
 pio run -e pentabuzzer_esp32s3
 
 # Expected output: SUCCESS
