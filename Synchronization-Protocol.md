@@ -297,7 +297,7 @@ MC:seq|baseHigh|baseLow|offHigh|offLow|dur|count|d,f,a[,fo]|d,f,a[,fo]|...
 MC:1|0|5050000|0|12345|100|12|0,0,100,10|167,1,100,10|334,2,100,10|...
 ```
 
-Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event, 12 events (a v2 glove). The first event fires `baseTime + 0ms` on finger 0 at 100%; the third fires `baseTime + 334ms` on finger 2 at 100%. Each has `fo=10` → 250Hz (a fixed-frequency profile; Custom vCR varies it).
+Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event, 12 events (a v2 glove). Each event fires at `baseTime` plus its `d`; `baseTime` sits a small guard before the first slot so jittered deltas stay positive, so the first delta need not be 0. Here the first event fires `baseTime + 0ms` on finger 0 at 100%; the third fires `baseTime + 334ms` on finger 2 at 100%. Each has `fo=10` → 250Hz (a fixed-frequency profile; Custom vCR varies it).
 
 ### Rejected and Skipped Macrocycles
 

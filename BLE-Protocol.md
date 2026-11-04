@@ -177,7 +177,7 @@ Recv: TYPE:LRA\nFREQ:250\nON:100.0\nOFF:67.0\nSESSION:120\nAMPMIN:100\nAMPMAX:10
 ```
 
 - `ON`/`OFF` are **milliseconds** (`%.1f`), `SESSION` is minutes, `JITTER` is percent (`%.1f`), `MIRROR` is `0`/`1`.
-- `FINGERS` is emitted **last**, after `JITTER`. It reports the profile's `numFingers`, not the board's motor count — use `INFO`'s `MOTORS` field for the hardware maximum. Built-in profiles default it to the board's motor count, so it reads `FINGERS:5` on v3.
+- `FINGERS` is emitted **last**, after `JITTER`. It reports the profile's `numFingers`, not the board's motor count — use `INFO`'s `MOTORS` field for the hardware maximum. Built-in profiles default it to the board's motor count, so it reads `FINGERS:5` on v3. A session uses the smaller of `FINGERS` and the motors detected at boot, so a standard v3 glove with 4 tactors runs 4 fingers.
 - Errors: `ERROR:Profile manager not available` · `ERROR:No profile loaded`
 
 ### PROFILE_CUSTOM
@@ -358,7 +358,7 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 > `MIRROR` accepts any integer (no boolean validation).
 
 > [!NOTE]
-> **Jitter is clamped at pattern generation, not at input.** The requested `JITTER` is always accepted up to 50%, but the excursion applied to `OFF` is limited so the inter-burst gap never falls below `MIN_INTER_BURST_GAP_MS` (5 ms) — consecutive bursts closer than that mask one another. At long `ON` with short `OFF` the effective jitter is therefore lower than requested: at `ON:200 OFF:30`, 50% requested yields roughly 22% effective (the ±57.5&nbsp;ms excursion is capped at ±25&nbsp;ms). The researched defaults (`ON:100 OFF:67 JITTER:23.5`) are never clamped.
+> **Jitter is limited at macrocycle generation, not at input.** The requested `JITTER` is always accepted up to 50%, but each onset's shift is capped at (`OFF` − 6&nbsp;ms) / 2, so adjacent bursts stay at least `MIN_INTER_BURST_GAP_MS` (5 ms) apart after event times round to whole milliseconds — consecutive bursts closer than that mask one another. At `ON:100 OFF:67` the cap is about 36.5%. At `ON:200 OFF:30`, 50% requested yields roughly 10.4% effective (the ±57.5&nbsp;ms shift is capped at ±12&nbsp;ms). The researched defaults (`ON:100 OFF:67 JITTER:23.5`) are never clamped.
 
 > [!NOTE]
 > **`FINGERS` is applied at `SESSION_START`.** It sets how many fingers per hand the pattern drives; valid range is `1..MOTORS` for the connected board (validated in `ProfileManager::setParameter`). `MenuController::handleSessionStart` initializes `numFingers = MAX_ACTUATORS` and, when a profile is loaded, overrides it with `profile->numFingers`. If no profile value is set (or no profile is loaded), the session drives all `MOTORS` fingers. On v3 the boot-time motor-presence probe restricts patterns to the motors it detected, so the session drives at most that many fingers.

@@ -117,14 +117,14 @@ The key challenge: Both hands must feel simultaneous stimulation.
 
 3. **Hardware Timebase**
    - All sync timestamps come from a 1MHz free-running counter, giving true 1µs resolution: nRF52840 TIMER4 + HFXO crystal on v2, `esp_timer_get_time()` on v3
-   - PRIMARY schedules every event at an absolute `baseTime` = now + adaptive lead time (70-150ms from measured RTT; the 70ms minimum until the first RTT sample is in, e.g. right after an auto-start or a PHY change resets the RTT statistics); SECONDARY converts it to its own clock with the offset carried in the `MC` message
+   - PRIMARY schedules every event at an absolute `baseTime` on a fixed macrocycle grid, starting at now + adaptive lead time (70-150ms from measured RTT; the 70ms minimum until the first RTT sample is in, e.g. right after an auto-start or a PHY change resets the RTT statistics). `baseTime` sits just before the first slot so jittered event times stay positive. A macrocycle that can't be sent a full lead time ahead is skipped, never compressed. SECONDARY converts `baseTime` to its own clock with the offset carried in the `MC` message
    - PING/PONG runs every 70ms until sync is valid (~350ms after the gloves connect), then 1Hz when idle and 4Hz during therapy for tighter drift tracking
 
 See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algorithm and quality filtering.
 
 ### MACROCYCLE Command Flow
 
-Therapy is delivered as batched **macrocycles**, not single `BUZZ` commands. PRIMARY computes a whole macrocycle (3 patterns × fingers: 12 events on v2, 15 on v3), schedules them at an absolute future `baseTime`, sends one `MC` message carrying the clock offset, and both gloves fire the same events at the same absolute times. (`BUZZ` is a reserved/unused command type — see the [Synchronization Protocol](Synchronization-Protocol#macrocycle-command).)
+Therapy is delivered as batched **macrocycles**, not single `BUZZ` commands. PRIMARY computes a whole macrocycle (3 patterns × fingers: 12 events at 4 fingers, 15 at 5), schedules them at an absolute future `baseTime`, sends one `MC` message carrying the clock offset, and both gloves fire the same events at the same absolute times. (`BUZZ` is a reserved/unused command type — see the [Synchronization Protocol](Synchronization-Protocol#macrocycle-command).)
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {
@@ -156,7 +156,7 @@ sequenceDiagram
     participant P as PRIMARY
     participant S as SECONDARY
 
-    Note over P: Build macrocycle (12 events v2 / 15 v3) at baseTime = now + lead time
+    Note over P: Build macrocycle (12 events at 4 fingers, 15 at 5) at the next grid baseTime
     P->>S: MC:seq|baseTime|clockOffset|...|events
     S->>P: MC_ACK:seq
     Note over S: Apply offset, schedule all events on ActivationQueue
@@ -181,7 +181,7 @@ sequenceDiagram
 
 **Mirrored**: a random permutation that is always mirrored, whatever the `MIRROR` setting. No built-in profile uses it.
 
-**Jitter** applies to TIME_OFF only: each OFF gets a random offset of up to ±(TIME_ON + TIME_OFF) × JITTER / 2 (±19.6ms at 100/67ms and 23.5%), limited so the gap between bursts never drops below 5ms.
+**Jitter** moves each burst's onset, not the gaps between bursts. Bursts sit on a fixed grid of slots, and each onset is shifted at random within ±(TIME_ON + TIME_OFF) × JITTER / 2 of its own slot (±19.6ms at 100/67ms and 23.5%). Shifts don't add up from one burst to the next, and only the first burst of a session stays exactly on its slot. The shift is capped at (TIME_OFF − 6ms) / 2, so adjacent bursts stay at least 5ms apart after event times round to whole milliseconds.
 
 ### Mirroring Modes
 
@@ -210,7 +210,7 @@ SECONDARY:  [1, 3, 0, 2]  (Different random sequence)
 | --------- | ------- | ---------- | -------------------- |
 | TIME_ON   | 100ms   | 50-200ms   | Vibration duration   |
 | TIME_OFF  | 67ms    | 30-200ms   | Inter-burst interval |
-| JITTER    | 0% (Regular), 23.5% (Noisy, Hybrid, Custom) | 0-50% | Random variation of TIME_OFF |
+| JITTER    | 0% (Regular), 23.5% (Noisy, Hybrid, Custom) | 0-50% | Random shift of each burst onset |
 | SESSION   | 120min  | 1-240min   | Session duration     |
 
 ### Macrocycle Structure
@@ -230,7 +230,7 @@ SECONDARY:  [1, 3, 0, 2]  (Different random sequence)
   'cScaleLabel1': '#fafafa'
 }}}%%
 gantt
-    title Macrocycle Structure (v2 defaults, ~3.3s + lead time)
+    title Macrocycle Structure (4 fingers, 3.34s)
     dateFormat x
     axisFormat %S.%Ls
 
@@ -239,14 +239,14 @@ gantt
     Pattern 2 (4 × 167ms)   :active, p2, 668, 1336
     Pattern 3 (4 × 167ms)   :active, p3, 1336, 2004
     section Relax
-    Relax (2 × 668ms)       :done, r1, 1937, 3273
+    Relax (2 × 668ms)       :done, r1, 2004, 3340
 ```
 
-**Timing calculation** (nominal; jitter varies each TIME_OFF):
+**Timing calculation** (nominal; jitter shifts each burst around its slot):
 - `Burst slot = TIME_ON + TIME_OFF = 100ms + 67ms = 167ms`
-- `Pattern = N × 167ms`, with N = fingers (4 on v2 = 668ms, 5 on v3 = 835ms). The 3 patterns run back-to-back.
-- `Relax = 2 × N × (TIME_ON + TIME_OFF)` = 1336ms on v2, 1670ms on v3. It starts when the last burst ends, so the final TIME_OFF overlaps it.
-- Total per macrocycle: ~3.3s on v2, ~4.1s on v3, plus the scheduling lead time.
+- `Pattern = N × 167ms`, with N = fingers in use: the smaller of the profile's `FINGERS` and the motors detected at boot (668ms at 4 fingers, 835ms at 5). The 3 patterns run back-to-back.
+- `Relax = 2 × N × (TIME_ON + TIME_OFF)` = 1336ms at 4 fingers, 1670ms at 5.
+- Macrocycle period is fixed at `5 × N × (TIME_ON + TIME_OFF)`: 3.34s at 4 fingers, 4.175s at 5. BLE lead time doesn't change it.
 
 ## Therapy Profiles
 
