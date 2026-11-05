@@ -229,7 +229,7 @@ stateDiagram-v2
 - The power controller starts first and drives the shared DRV2605 enable / TCA9548A reset / LED rail line (GPIO1) high
 - Hardware init runs a motor presence probe; each connected motor buzzes about 0.5s. Fewer than 4 detected: `[ERROR] Missing/failed motor(s)` on serial and a red double blink for 5s, then boot continues and the glove enters `ERROR` (red slow blink until reboot). With 4 of 5 motors, therapy patterns skip the missing one. If the supply dipped during the probe (USB-only power), its results are discarded with a warning
 - With USB power present, serial prints `[POWER] USB power detected - motors still require a charged battery`
-- Power switch (GPIO3) off: motors stop, a brief orange flash, then deep sleep. Switching on again wakes the board with a full reboot through this sequence
+- Power switch (GPIO3) off: motors stop, a brief orange flash, then deep sleep. About 2 seconds after the slide, the hardware cuts the 3.3 V supply and the board is fully off. Switching on again powers it up through this sequence
 - The 1MHz timebase is `esp_timer` (always running); there is no radio-anchor timestamping
 
 ## LED Indicator Reference

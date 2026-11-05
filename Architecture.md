@@ -79,7 +79,7 @@ BlueBuzzah-Firmware/
 │   ├── internal_messages.h    # Glove-to-glove prefixes the menu must ignore
 │   ├── hardware.h             # HapticController, BatteryMonitor, LEDController
 │   ├── vbat_estimator.h       # Battery voltage from DRV2605 VBAT register (v3)
-│   ├── power_controller.h     # Power switch + deep sleep (v3; no-op on v2)
+│   ├── power_controller.h     # Power switch + shutdown (v3; no-op on v2)
 │   ├── fs_backend.h           # Filesystem shim
 │   ├── ble_manager.h          # BLEManager API (backend chosen per board)
 │   ├── sync_protocol.h        # PING/PONG, clock sync, MACROCYCLE serialization
@@ -123,7 +123,7 @@ BlueBuzzah-Firmware/
 | `hardware`        | Motor control, battery, LED, I2C mux | Infrastructure |
 | `vbat_estimator`  | Battery voltage from DRV2605 VBAT register (v3 has no battery ADC) | Infrastructure |
 | `fs_backend_*`    | Filesystem: InternalFS (v2), LittleFS (v3), mock (native) | Infrastructure |
-| `power_controller_*` | Power switch + deep sleep (v3); no-op (v2) | Infrastructure |
+| `power_controller_*` | Power switch + shutdown (v3); no-op (v2) | Infrastructure |
 
 ## Role-Based Architecture
 
@@ -542,7 +542,7 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 | NeoPixel    | D8                    | GPIO4              | RGB status LED  |
 | USER button | D7                    | none               | Held at boot forces SECONDARY |
 | Driver enable | none                | GPIO1              | Shared DRV2605 EN + mux reset |
-| Power switch | none                 | GPIO3              | Slide switch, deep sleep when off |
+| Power switch | none                 | GPIO3              | Slide switch; off cuts the 3.3 V supply ~2 s later |
 | USB power detect | none             | GPIO2              |                 |
 
 ### I2C Address Map
