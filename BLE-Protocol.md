@@ -324,7 +324,7 @@ Query or set debug mode. Same value rules, persistence, SECONDARY sync (`DEBUG_S
 
 ### TEST / STOP (debug, bare commands)
 
-`TEST\x04` / `STOP\x04` (also lowercase `test`/`stop`, exact match only) start/stop a hardware therapy test. Intercepted in `main.cpp::onBLEMessage()` **before** menu dispatch, on both PRIMARY and SECONDARY, with **no response sent**. A SECONDARY linked to its PRIMARY refuses `TEST`. Not intended for app use; slated for removal or debug-build gating.
+`TEST\x04` / `STOP\x04` (also lowercase `test`/`stop`, exact match only) start/stop a hardware therapy test. Intercepted in `main.cpp::onBLEMessage()` **before** menu dispatch, on both PRIMARY and SECONDARY, with **no response sent**. A SECONDARY linked to its PRIMARY refuses `TEST`, and a link that comes up during a test ends it. Not intended for app use; slated for removal or debug-build gating.
 
 ## Parameters
 
