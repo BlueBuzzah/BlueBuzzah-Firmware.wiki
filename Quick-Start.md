@@ -22,7 +22,7 @@ Get the BlueBuzzah firmware running on your hardware in minutes.
 - 2x LiPo batteries (3.7V). Motors run from the battery, not USB, so a USB-only bench boot can't drive them
 
 > [!NOTE]
-> The v3 motor JST ports are silk-labeled in reverse: firmware finger N plugs into the port labeled 5−N (index = 5, thumb = 1).
+> The v3 motor JST ports are silk-labeled in finger order: firmware finger N plugs into the port labeled N+1 (index = 1, thumb = 5).
 
 ### Software
 
@@ -243,7 +243,7 @@ pio test -e native_penta
 - Enter calibration mode and test individually
 - Send `MOTOR_DIAG` (buzz every channel) or `MOTOR_PRESENT` (open-load probe of every port) over serial
 - Check I2C wiring to TCA9548A and DRV2605 boards
-- Verify motors are connected to correct DRV2605 outputs (v3: port labeled 5−N for finger N)
+- Verify motors are connected to correct DRV2605 outputs (v3: port labeled N+1 for finger N)
 - v3: run from a charged battery; motors can't run on USB power alone
 
 See [Boot Sequence](Boot-Sequence) for detailed troubleshooting guide.

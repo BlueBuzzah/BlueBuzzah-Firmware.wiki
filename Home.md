@@ -83,7 +83,7 @@ Both gloves run **identical firmware**. Role is set over USB serial (`SET_ROLE`,
 | **Flashing (Updater)**  | Nordic DFU over USB serial                         | espflash over USB serial                                |
 | **`INFO` / advert ID**  | `HW:v2`, manufacturer data version byte `0x02`     | `HW:v3`, manufacturer data version byte `0x03`          |
 
-Board differences live in `include/board_config.h`, selected by the `BOARD_BLUEBUZZAH_NRF52` / `BOARD_PENTABUZZER_ESP32S3` build macro. On v3 the motor JST ports are silk-labeled 1-5 in reverse of firmware channels: firmware finger N drives the port labeled 5 − N.
+Board differences live in `include/board_config.h`, selected by the `BOARD_BLUEBUZZAH_NRF52` / `BOARD_PENTABUZZER_ESP32S3` build macro. On v3 the motor JST ports are silk-labeled 1-5 in finger order: firmware finger N drives the port labeled N + 1.
 
 ### Common to Both
 
