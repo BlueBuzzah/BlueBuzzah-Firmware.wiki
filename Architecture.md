@@ -318,11 +318,11 @@ profiles.loadProfileByName("noisy_vcr");
 [HapticController]
     └── I2C Bus (Wire @ 400kHz)
         └── TCA9548A Multiplexer (0x70)
-            ├── Port 0: DRV2605 (Thumb)   @ 0x5A   (v3 only)
-            ├── Port 1: DRV2605 (Pinky)   @ 0x5A
-            ├── Port 2: DRV2605 (Ring)    @ 0x5A
-            ├── Port 3: DRV2605 (Middle)  @ 0x5A
-            └── Port 4: DRV2605 (Index)   @ 0x5A
+            ├── Channel 0: DRV2605 (Thumb)   @ 0x5A   (v3 only)
+            ├── Channel 1: DRV2605 (Pinky)   @ 0x5A
+            ├── Channel 2: DRV2605 (Ring)    @ 0x5A
+            ├── Channel 3: DRV2605 (Middle)  @ 0x5A
+            └── Channel 4: DRV2605 (Index)   @ 0x5A
 ```
 
 The diagram shows v3. `MAX_ACTUATORS` is 4 on v2, 5 on v3. On v3, GPIO1 is the shared enable for all DRV2605s and the mux reset: toggling it resets every driver register. v3 motor ports are silk-labeled in finger order (firmware finger N drives the port labeled N + 1).
