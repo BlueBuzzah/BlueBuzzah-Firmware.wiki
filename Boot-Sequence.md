@@ -4,14 +4,14 @@ Startup flow from power-on to a connected glove pair, with LED feedback at every
 
 ## Overview
 
-The boot sequence brings up hardware and BLE, then connects PRIMARY and SECONDARY. There is **no connection deadline**: PRIMARY advertises and SECONDARY scans until they find each other. When SECONDARY connects, PRIMARY opens a **30-second window** for the phone; if no phone connects in that window, therapy auto-starts with the current profile.
+The boot sequence brings up hardware and BLE, then connects PRIMARY and SECONDARY. There is **no connection deadline**: PRIMARY advertises and SECONDARY scans until they find each other. When SECONDARY connects, PRIMARY opens a **30-second window** for the phone; if no phone connects in that window, a session auto-starts with the current profile.
 
 ### Boot Sequence Goals
 
 1. **Establish bilateral synchronization** between PRIMARY and SECONDARY
 2. **Optional phone connection** for app control
 3. **Visual feedback** via LED at every stage
-4. **Safety-first approach** - no therapy runs until a session starts; losing the glove link stops therapy and all motors
+4. **Safety-first approach** - no motors run until a session starts; losing the glove link stops the session and all motors
 5. **Automatic start** of the current profile if the gloves pair but no phone connects within 30 seconds
 
 ### Success Criteria
@@ -19,7 +19,7 @@ The boot sequence brings up hardware and BLE, then connects PRIMARY and SECONDAR
 | Scenario          | PRIMARY | SECONDARY | Phone | Result                 |
 | ----------------- | ------- | --------- | ----- | ---------------------- |
 | Full Success      | ✓       | ✓         | ✓     | App control available  |
-| Partial Success   | ✓       | ✓         | ✗     | Therapy auto-starts after 30s (current profile) |
+| Partial Success   | ✓       | ✓         | ✗     | A session auto-starts after 30s (current profile) |
 | No SECONDARY      | ✓       | ✗         | ?     | PRIMARY stays IDLE (blue breathe), keeps advertising; no auto-start |
 | No PRIMARY        | ✗       | ✓         | ✗     | SECONDARY stays IDLE (blue breathe), keeps scanning |
 
@@ -123,13 +123,13 @@ stateDiagram-v2
 
 - SECONDARY identifies itself with `IDENTIFY:SECONDARY`
 - LED: Solid green (READY); short buzz on the index finger (every connect; a disconnect gives a double buzz)
-- 30-second phone window starts (unless therapy already auto-started this boot)
+- 30-second phone window starts (unless a session already auto-started this boot)
 
 **5. Phone Window (30s)**
 
 - Phone connects: window cancelled; the app starts sessions
-- No phone after 30s: therapy auto-starts with the current profile. If clock sync isn't valid yet, it retries every second and starts anyway after 10 tries. A retry that finds the SECONDARY gone doesn't start
-- LED during therapy: green pulse (off when `THERAPY_LED_OFF` is enabled)
+- No phone after 30s: a session auto-starts with the current profile. If clock sync isn't valid yet, it retries every second and starts anyway after 10 tries. A retry that finds the SECONDARY gone doesn't start
+- LED during a session: green pulse (off when `THERAPY_LED_OFF` is enabled)
 - SECONDARY disconnects during the window: window cancelled; a reconnect opens a new one
 
 ### Timeline Example
@@ -227,7 +227,7 @@ stateDiagram-v2
 
 - No USER button: the role always comes from `/settings.bin`
 - The power controller starts first and drives the shared DRV2605 enable / TCA9548A reset / LED rail line (GPIO1) high
-- Hardware init runs a motor presence probe; each connected motor buzzes about 0.5s. Fewer than 4 detected: `[ERROR] Missing/failed motor(s)` on serial and a red double blink for 5s, then boot continues and the glove enters `ERROR` (red slow blink until reboot). With 4 of 5 motors, therapy patterns skip the missing one. If the supply dipped during the probe (USB-only power), its results are discarded with a warning
+- Hardware init runs a motor presence probe; each connected motor buzzes about 0.5s. Fewer than 4 detected: `[ERROR] Missing/failed motor(s)` on serial and a red double blink for 5s, then boot continues and the glove enters `ERROR` (red slow blink until reboot). With 4 of 5 motors, session patterns skip the missing one. If the supply dipped during the probe (USB-only power), its results are discarded with a warning
 - With USB power present, serial prints `[POWER] USB power detected - motors still require a charged battery`
 - Power switch (GPIO3) off: motors stop, a brief orange flash, then deep sleep. About 2 seconds after the slide, the hardware cuts the 3.3 V supply and the board is fully off. Switching on again powers it up through this sequence
 - The 1MHz timebase is `esp_timer` (always running); there is no radio-anchor timestamping
@@ -242,7 +242,7 @@ stateDiagram-v2
 | Motor Check Failed | Red    | Double Blink | 1.25s cycle, for 5s  | v3: fewer than 4 motors detected           |
 | IDLE               | Blue   | Breathe      | 2s cycle             | Advertising/scanning, no glove link        |
 | READY              | Green  | Solid        | -                    | Gloves connected                           |
-| RUNNING            | Green  | Pulse        | 1.5s cycle           | Therapy running (off if `THERAPY_LED_OFF`) |
+| RUNNING            | Green  | Pulse        | 1.5s cycle           | Session running (off if `THERAPY_LED_OFF`) |
 | CONNECTION_LOST    | Purple | Fast Blink   | 2 Hz                 | Glove link lost; IDLE after 30s            |
 | Low battery        | Orange | Breathe / Solid / Pulse | as IDLE / READY / RUNNING | Battery below 3.8V: those three states turn orange |
 | Critical battery   | Red    | Urgent Blink | ~3.3 Hz (150ms on/off) | Battery critical; charge the glove       |
@@ -307,7 +307,7 @@ gantt
     Cyan Fast Blink           :crit, cyan1, after blue1, 1s
     Blue Breathe              :crit, blue2, after cyan1, 10s
     Solid Green               :active, green1, after blue2, 30s
-    Green Pulse (therapy)     :active, green2, after green1, 5s
+    Green Pulse (session)     :active, green2, after green1, 5s
 
     section Events
     SECONDARY connects        :milestone, m1, after blue2, 0s
@@ -364,7 +364,7 @@ After BLE connection:
 
 1. **1MHz hardware timebase already running** - `hiresClockBegin()` brings up TIMER4 + HFXO during BLE initialization, right after the SoftDevice is enabled and before any connection or sync traffic (radio-anchor timestamping is also initialized here when the experimental flag is on). v3 uses the always-running `esp_timer` and has no radio anchors
 2. **Identification** - SECONDARY sends `IDENTIFY:SECONDARY`. PRIMARY treats a connection that doesn't identify within 1s as a phone, and reclassifies it if `IDENTIFY:SECONDARY` arrives later while the SECONDARY slot is empty
-3. PRIMARY begins sending PINGs (every 70ms until clock sync is valid, then 1 second idle / 4Hz during therapy via unified PING/PONG keepalive)
+3. PRIMARY begins sending PINGs (every 70ms until clock sync is valid, then 1 second idle / 4Hz during a session via unified PING/PONG keepalive)
 4. SECONDARY monitors PING reception for connection health (6s timeout)
 5. **Connection interval verified** - queried and logged after connection; warning if negotiated interval exceeds 12ms. The glove link requests 7.5–10ms; the phone link is deliberately requested at 30–50ms, so the warning is expected there
 6. PING/PONG latency measurement starts immediately for clock synchronization
@@ -431,7 +431,7 @@ The device has no stored role and is waiting on serial. Send `SET_ROLE:PRIMARY` 
 
 1. BLE initialization failed
 2. BLE hardware failure
-3. Boot hardware fault (`ERROR`, held until reboot): no motor driver started, the motor task failed, or on v3 fewer than 4 motors. The glove still pairs, but the phone's `SESSION_START` is refused with `Primary glove error` (or `Secondary glove error` when it's the SECONDARY) and therapy doesn't auto-start
+3. Boot hardware fault (`ERROR`, held until reboot): no motor driver started, the motor task failed, or on v3 fewer than 4 motors. The glove still pairs, but the phone's `SESSION_START` is refused with `Primary glove error` (or `Secondary glove error` when it's the SECONDARY) and a session doesn't auto-start
 
 **Solutions:**
 
@@ -453,7 +453,7 @@ The device has no stored role and is waiting on serial. Send `SET_ROLE:PRIMARY` 
 1. Bring the gloves closer; they reconnect on their own and return to solid green
 2. Check both serial logs for `[DISCONNECT]` lines and the HCI reason
 
-### Boot Succeeds But Therapy Fails
+### Boot Succeeds But Sessions Fail
 
 **Possible Causes:**
 
@@ -486,7 +486,7 @@ The device has no stored role and is waiting on serial. Send `SET_ROLE:PRIMARY` 
 
 ### For Reliable Boot
 
-1. Power on devices in **any order**; they pair whenever both are up. To control the session from the app, connect the phone within **30 seconds** of the gloves going solid green, or therapy auto-starts
+1. Power on devices in **any order**; they pair whenever both are up. To control the session from the app, connect the phone within **30 seconds** of the gloves going solid green, or a session auto-starts
 2. Keep devices **close** (< 1 meter) during boot
 3. Ensure **good battery** (> 3.5V)
 4. **Avoid BLE interference** (Wi-Fi routers, other Bluetooth)
@@ -504,7 +504,7 @@ The device has no stored role and is waiting on serial. Send `SET_ROLE:PRIMARY` 
 Connection problems recover without a power cycle:
 
 - **No peer at boot**: PRIMARY keeps advertising and SECONDARY keeps scanning. There is no timeout
-- **Glove link lost**: both gloves stop therapy and show CONNECTION_LOST (purple). Advertising and scanning restart; on reconnect they return to READY. After 30s without the peer they show IDLE (blue breathe) but keep searching. Auto-start fires at most once per boot; after it has, a reconnect doesn't reopen the phone window
+- **Glove link lost**: both gloves stop the session and show CONNECTION_LOST (purple). Advertising and scanning restart; on reconnect they return to READY. After 30s without the peer they show IDLE (blue breathe) but keep searching. Auto-start fires at most once per boot; after it has, a reconnect doesn't reopen the phone window
 - **Missing IDENTIFY**: an unidentified connection is treated as a phone after 1s and reclassified if `IDENTIFY:SECONDARY` arrives later
 
 Initialization failures are not retried. Fix the cause, then power cycle:

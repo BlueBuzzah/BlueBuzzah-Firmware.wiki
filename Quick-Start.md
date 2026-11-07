@@ -67,7 +67,7 @@ pio device monitor
 Repeat for both devices.
 
 > [!TIP]
-> `python deploy.py` does steps 2–4 in one go: it detects connected boards (v2 or v3), builds and uploads the matching environment, and assigns PRIMARY/SECONDARY over serial. End users can use the BlueBuzzah Updater desktop app instead, which flashes release firmware, sets the role, and configures the therapy profile.
+> `python deploy.py` does steps 2–4 in one go: it detects connected boards (v2 or v3), builds and uploads the matching environment, and assigns PRIMARY/SECONDARY over serial. End users can use the BlueBuzzah Updater desktop app instead, which flashes release firmware, sets the role, and configures the session profile.
 
 ## 4. Configure Device Roles
 

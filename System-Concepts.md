@@ -1,23 +1,22 @@
 # System Concepts
 
-Understanding the core concepts behind BlueBuzzah bilateral haptic therapy.
+Understanding the core concepts behind BlueBuzzah bilateral haptic stimulation.
 
-## What is vCR Therapy?
+## What is vCR stimulation?
 
-**Vibrotactile Coordinated Reset (vCR)** is a non-invasive neuromodulation therapy that uses precisely timed vibrations to desynchronize pathological neural oscillations.
+**Vibrotactile Coordinated Reset (vCR)** is a pattern of precisely timed fingertip vibrations described in published research. BlueBuzzah reproduces the pattern; it makes no claim about what the pattern does.
 
-### Clinical Background
+### Research background
 
-- Based on Coordinated Reset (CR) neurostimulation research
-- Targets conditions with abnormal neural synchronization
-- Uses tactile stimulation instead of electrical/surgical approaches
-- Bilateral stimulation (both hands) enhances therapeutic effect
+- Inspired by published Coordinated Reset (CR) research
+- Uses fingertip vibration, nothing electrical or invasive
+- Both hands are stimulated, as in the published studies
 
 ### How It Works
 
-1. **Random Pattern Generation**: Each therapy cycle activates fingers in a randomized order
+1. **Random Pattern Generation**: Each cycle activates fingers in a randomized order
 2. **Precise Timing**: Sub-millisecond timing control for consistent stimulation
-3. **Jitter Introduction**: Slight timing variations prevent neural adaptation
+3. **Jitter Introduction**: Slight timing variations, as the research protocols used
 4. **Bilateral Synchronization**: Both hands receive coordinated stimulation
 
 ## PRIMARY-SECONDARY Architecture
@@ -42,7 +41,7 @@ BlueBuzzah uses two synchronized gloves with distinct roles:
 }}}%%
 flowchart TB
     subgraph PRIMARY["PRIMARY"]
-        P1["Controls therapy timing"]
+        P1["Controls session timing"]
         P2["Generates patterns for both gloves"]
         P3["Sends MACROCYCLE commands to SECONDARY"]
         P4["Connects to smartphone app"]
@@ -76,7 +75,7 @@ Both gloves run **identical firmware**:
 ```cpp
 if (deviceRole == DeviceRole::PRIMARY) {
     therapy.setSendMacrocycleCallback(onSendMacrocycle);
-    // ... PRIMARY-only therapy and sync callbacks
+    // ... PRIMARY-only session and sync callbacks
 }
 ```
 
@@ -89,7 +88,7 @@ The key challenge: Both hands must feel simultaneous stimulation.
 | Target                     | Achieved                              |
 | -------------------------- | ------------------------------------- |
 | Human perception threshold | 20-40ms                               |
-| vCR therapy requirement    | <50ms                                 |
+| Published vCR protocols    | <50ms                                 |
 | BlueBuzzah (default build) | **<300µs** average, <1ms P95 (target; hardware validation pending) |
 | BlueBuzzah (connection-anchor timestamping, v2 only, experimental and off by default) | **<50µs** average, <200µs P95 (target) |
 
@@ -118,13 +117,13 @@ The key challenge: Both hands must feel simultaneous stimulation.
 3. **Hardware Timebase**
    - All sync timestamps come from a 1MHz free-running counter, giving true 1µs resolution: nRF52840 TIMER4 + HFXO crystal on v2, `esp_timer_get_time()` on v3
    - PRIMARY schedules every event at an absolute `baseTime` on a fixed macrocycle grid, starting at now + adaptive lead time (70-150ms from measured RTT; the 70ms minimum until the first RTT sample is in, e.g. right after an auto-start or a PHY change resets the RTT statistics). `baseTime` sits just before the first slot so jittered event times stay positive. A macrocycle that can't be sent a full lead time ahead is skipped, never compressed. SECONDARY converts `baseTime` to its own clock with the offset carried in the `MC` message
-   - PING/PONG runs every 70ms until sync is valid (~350ms after the gloves connect), then 1Hz when idle and 4Hz during therapy for tighter drift tracking
+   - PING/PONG runs every 70ms until sync is valid (~350ms after the gloves connect), then 1Hz when idle and 4Hz during a session for tighter drift tracking
 
 See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algorithm and quality filtering.
 
 ### MACROCYCLE Command Flow
 
-Therapy is delivered as batched **macrocycles**, not single `BUZZ` commands. PRIMARY computes a whole macrocycle (3 patterns × fingers: 12 events at 4 fingers, 15 at 5), schedules them at an absolute future `baseTime`, sends one `MC` message carrying the clock offset, and both gloves fire the same events at the same absolute times. (`BUZZ` is a reserved/unused command type — see the [Synchronization Protocol](Synchronization-Protocol#macrocycle-command).)
+Stimulation is delivered as batched **macrocycles**, not single `BUZZ` commands. PRIMARY computes a whole macrocycle (3 patterns × fingers: 12 events at 4 fingers, 15 at 5), schedules them at an absolute future `baseTime`, sends one `MC` message carrying the clock offset, and both gloves fire the same events at the same absolute times. (`BUZZ` is a reserved/unused command type — see the [Synchronization Protocol](Synchronization-Protocol#macrocycle-command).)
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {
@@ -163,7 +162,7 @@ sequenceDiagram
     Note over P,S: Both gloves fire each event at its absolute scheduled time (target <300µs apart)
 ```
 
-## Therapy Patterns
+## Patterns
 
 ### Pattern Types
 
@@ -248,7 +247,7 @@ gantt
 - `Relax = 2 × N × (TIME_ON + TIME_OFF)` = 1336ms at 4 fingers, 1670ms at 5.
 - Macrocycle period is fixed at `5 × N × (TIME_ON + TIME_OFF)`: 3.34s at 4 fingers, 4.175s at 5. BLE lead time doesn't change it.
 
-## Therapy Profiles
+## Profiles
 
 ### Built-in Profiles
 
@@ -320,7 +319,7 @@ stateDiagram-v2
 | -------- | ------------------- | ------ | -------- | --- |
 | IDLE     | No active session   | Off    | Stopped  | Blue, slow breathe |
 | READY    | Gloves connected, no session | Off | Stopped | Green, solid |
-| RUNNING  | Active therapy      | Active | Running  | Green, slow pulse (off with `THERAPY_LED_OFF`) |
+| RUNNING  | Active session      | Active | Running  | Green, slow pulse (off with `THERAPY_LED_OFF`) |
 | PAUSED   | Session paused      | Off once the current macrocycle's queued bursts finish | Holds (paused time doesn't count toward the session) | Yellow, solid |
 | STOPPING | Transitional; completes to IDLE immediately | Off | Stopped | Yellow, fast blink |
 
@@ -330,8 +329,8 @@ The full state machine has 11 states, including `CONNECTION_LOST` (purple blink 
 
 ### Connection Monitoring
 
-- **Keepalive (unified PING/PONG)**: PRIMARY sends a PING every 70ms until clock sync is valid, then every 1 second when idle, 4Hz during therapy
-- **Timeout**: SECONDARY halts after 6 seconds without a PING; during therapy, PRIMARY stops the session after 6 seconds without a PONG
+- **Keepalive (unified PING/PONG)**: PRIMARY sends a PING every 70ms until clock sync is valid, then every 1 second when idle, 4Hz during a session
+- **Timeout**: SECONDARY halts after 6 seconds without a PING; during a session, PRIMARY stops the session after 6 seconds without a PONG
 - **Motor Shutoff**: Immediate motor stop on connection loss
 
 ### Battery Protection

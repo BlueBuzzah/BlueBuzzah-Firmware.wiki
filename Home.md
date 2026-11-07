@@ -106,7 +106,7 @@ Board differences live in `include/board_config.h`, selected by the `BOARD_BLUEB
 - **Random Permutation (RNDP)**: Each finger activated once per cycle in random order
 - **Mirrored**: Same finger sequence on both hands (noisy vCR)
 - **Non-mirrored**: Independent sequences per hand (regular vCR)
-- **Jitter**: Timing variation for neural desynchronization
+- **Jitter**: Timing variation, as in the research protocols
 
 ### Synchronization
 

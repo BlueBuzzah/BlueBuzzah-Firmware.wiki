@@ -49,7 +49,7 @@ flowchart TB
     end
     subgraph Domain["Domain Layer"]
         direction LR
-        DO1["Therapy Engine"] ~~~ DO2["Pattern Generator"] ~~~ DO3["Sync Protocol"]
+        DO1["Pattern Engine"] ~~~ DO2["Pattern Generator"] ~~~ DO3["Sync Protocol"]
     end
     subgraph Infrastructure["Infrastructure Layer"]
         direction LR
@@ -89,7 +89,7 @@ BlueBuzzah-Firmware/
 │   ├── motor_event_buffer.h   # Lock-free staging buffer (BLE callback -> loop)
 │   ├── deferred_queue.h       # ISR-safe work queue
 │   ├── therapy_engine.h       # Pattern generation, macrocycle scheduling
-│   ├── state_machine.h        # Therapy state machine
+│   ├── state_machine.h        # Session state machine
 │   ├── menu_controller.h      # Phone/serial command parsing
 │   ├── profile_manager.h      # Built-in profiles, settings storage
 │   └── latency_metrics.h      # Runtime latency measurement
@@ -110,8 +110,8 @@ BlueBuzzah-Firmware/
 | ----------------- | ----------------------------- | -------------- |
 | `main.cpp`        | Entry point, boot sequence    | Entry          |
 | `menu_controller` | Phone (BLE) and serial command processing | Presentation   |
-| `state_machine`   | Therapy state transitions     | Application    |
-| `profile_manager` | Therapy parameter management, settings persistence | Application    |
+| `state_machine`   | Session state transitions     | Application    |
+| `profile_manager` | Profile parameter management, settings persistence | Application    |
 | `therapy_engine`  | Pattern generation, execution | Domain         |
 | `sync_protocol`   | PRIMARY-SECONDARY messaging   | Domain         |
 | `activation_queue` | Motor event scheduling (FreeRTOS motor task) | Infrastructure |
@@ -159,9 +159,9 @@ if (deviceRole == DeviceRole::PRIMARY && ble.isSecondaryConnected() && therapy.i
 | ---------------------- | ------------------ |
 | Advertise BLE          | "BlueBuzzah" name  |
 | Accept connections     | Phone + SECONDARY  |
-| Orchestrate therapy    | Send MACROCYCLE messages |
-| Send PING keepalive    | 70ms until synced, then 1Hz idle / 4Hz therapy |
-| Relay to SECONDARY     | Session commands, LED/debug setting syncs, calibration buzzes, battery queries (therapy parameters ride in each MACROCYCLE) |
+| Orchestrate the session    | Send MACROCYCLE messages |
+| Send PING keepalive    | 70ms until synced, then 1Hz idle / 4Hz in-session |
+| Relay to SECONDARY     | Session commands, LED/debug setting syncs, calibration buzzes, battery queries (pattern parameters ride in each MACROCYCLE) |
 | Process phone commands | Via MenuController |
 
 ### SECONDARY Responsibilities
@@ -172,7 +172,7 @@ if (deviceRole == DeviceRole::PRIMARY && ble.isSecondaryConnected() && therapy.i
 | Receive SYNC commands       | START, PAUSE, RESUME, STOP, MACROCYCLE, PING |
 | Execute synchronized buzzes | At scheduled absolute time |
 | Monitor keepalive timeout   | 6 seconds              |
-| Safety stop                 | If PRIMARY is lost: stop therapy and motors, rescan |
+| Safety stop                 | If PRIMARY is lost: stop the session and motors, rescan |
 
 See [System Concepts](System-Concepts) for more on PRIMARY-SECONDARY architecture.
 
@@ -263,8 +263,8 @@ Notes (`src/state_machine.cpp`, `src/main.cpp`):
 | ------------------ | ----- | ---------------------------- |
 | IDLE               | 0     | No active session            |
 | CONNECTING         | 1     | Establishing BLE (not currently entered) |
-| READY              | 2     | Connected, ready for therapy |
-| RUNNING            | 3     | Active therapy session       |
+| READY              | 2     | Connected, ready for a session |
+| RUNNING            | 3     | Active session       |
 | PAUSED             | 4     | Session paused               |
 | STOPPING           | 5     | Session ending               |
 | ERROR              | 6     | Boot hardware fault; held until reboot |
@@ -389,7 +389,7 @@ drv.setRealtimeValue(0);                        // Motor off
 sequenceDiagram
     participant U as User/App
     participant MC as MenuController
-    participant TE as Therapy Engine
+    participant TE as Pattern Engine
     participant AQ as ActivationQueue (motor task)
     participant H as Haptic Controller
 
@@ -506,8 +506,8 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 **Level 2: Recoverable Errors** (Stop or log, then continue)
 
-- Keepalive timeout: stop therapy and motors, then reconnect (see below)
-- BLE link drop: stop therapy on both gloves
+- Keepalive timeout: stop the session and motors, then reconnect (see below)
+- BLE link drop: stop the session on both gloves
 - SECONDARY battery query timeout: log, report SECONDARY battery as 0
 
 **Level 3: User Errors** (BLE Error Response)
@@ -520,12 +520,12 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 | Operation     | Timeout | Failure Action    |
 | ------------- | ------- | ----------------- |
-| Boot window (PRIMARY) | 30s | If SECONDARY connected and no phone, auto-start therapy |
+| Boot window (PRIMARY) | 30s | If SECONDARY connected and no phone, auto-start a session |
 | BLE scan (SECONDARY) | None | Scans until PRIMARY found |
 | IDENTIFY after connect | 1s | Classify connection as phone |
-| Keepalive (SECONDARY) | 6s | Stop therapy, CONNECTION_LOST, restart scan |
-| Keepalive (PRIMARY, during therapy) | 6s | Send STOP_SESSION, stop therapy and motors |
-| BLE supervision | 6s | Link drop, stop therapy on both gloves |
+| Keepalive (SECONDARY) | 6s | Stop the session, CONNECTION_LOST, restart scan |
+| Keepalive (PRIMARY, during a session) | 6s | Send STOP_SESSION, stop the session and motors |
+| BLE supervision | 6s | Link drop, stop the session on both gloves |
 | CONNECTION_LOST | 30s | Return to IDLE (reconnect continues) |
 | SESSION_START before sync converged | 10s after SECONDARY connects | Start anyway with degraded timing (until then `Sync not ready`) |
 | SECONDARY battery query | 1s | Report 0 |
@@ -567,7 +567,7 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 | Boot window        | 30s   | PRIMARY waits for phone before auto-start (`STARTUP_WINDOW_MS`) |
 | Sync acquire       | 70ms  | PING cadence until clock sync is valid (`SYNC_ACQUIRE_INTERVAL_MS`) |
 | Sync/keepalive (idle)    | 1s    | Unified PING/PONG (clock sync + keepalive) |
-| Sync/keepalive (therapy) | 250ms (4Hz) | Higher-cadence sync during therapy |
+| Sync/keepalive (session) | 250ms (4Hz) | Higher-cadence sync during a session |
 | Keepalive timeout  | 6s    | 6 missed = lost                 |
 | Connection lost    | 30s   | CONNECTION_LOST → IDLE without peer traffic (`CONNECTION_LOST_TIMEOUT_MS`) |
 | Timebase resolution | 1µs  | 1MHz counter (TIMER4 + HFXO on v2, `esp_timer` on v3) |

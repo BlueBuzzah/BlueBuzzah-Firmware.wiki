@@ -1,6 +1,6 @@
 # Synchronization Protocol
 
-PRIMARY-SECONDARY bilateral synchronization protocol for coordinated therapy.
+PRIMARY-SECONDARY bilateral synchronization protocol for coordinated stimulation.
 
 **Implementation**: `sync_protocol.h`, `sync_protocol.cpp`; message handling in `main.cpp` (`onBLEMessage`)
 
@@ -16,11 +16,11 @@ PRIMARY-SECONDARY bilateral synchronization protocol for coordinated therapy.
 
 | Command | Direction | Purpose |
 |---------|-----------|---------|
-| `START_SESSION` | P→S | Begin therapy session |
+| `START_SESSION` | P→S | Begin the session |
 | `PAUSE_SESSION` | P→S | Pause active session |
 | `RESUME_SESSION` | P→S | Resume paused session |
-| `STOP_SESSION` | P→S | End therapy session |
-| `MC` (MACROCYCLE) | P→S | Batched therapy events (up to `MACROCYCLE_MAX_EVENTS` = 3 × motors: 12 on v2, 15 on v3) — the therapy path |
+| `STOP_SESSION` | P→S | End the session |
+| `MC` (MACROCYCLE) | P→S | Batched pattern events (up to `MACROCYCLE_MAX_EVENTS` = 3 × motors: 12 on v2, 15 on v3) — the pattern path |
 | `MC_ACK` (MACROCYCLE_ACK) | S→P | Acknowledge a macrocycle |
 | `PING` | P→S | Latency measurement + keepalive |
 | `PONG` | S→P | Latency measurement response |
@@ -152,7 +152,7 @@ if (_sampleCount >= MIN_SAMPLES && oneWay > OUTLIER_MULT * smoothedLatency) {
 
 ### Usage
 
-- PING/PONG probing occurs periodically during therapy
+- PING/PONG probing occurs periodically during a session
 - PRIMARY derives each macrocycle's lead time from it: 2 × smoothed one-way latency + 6 × its smoothed deviation + 15 ms overhead, clamped to 70–150 ms (`calculateAdaptiveLeadTime`; 70 ms before the first sample)
 - Ensures both gloves buzz within acceptable sync window
 
@@ -196,7 +196,7 @@ During initial sync, samples pass RTT and MAD-based outlier filters:
 
 ### Maintenance-Mode Quality Gates (post-convergence)
 
-After sync has converged, each maintenance sample passes three gates in order before updating the EMA, so a single bad exchange cannot corrupt the offset mid-therapy:
+After sync has converged, each maintenance sample passes three gates in order before updating the EMA, so a single bad exchange cannot corrupt the offset mid-session:
 
 | Gate | Rule | Purpose |
 |------|------|---------|
@@ -204,7 +204,7 @@ After sync has converged, each maintenance sample passes three gates in order be
 | Lucky-packet | RTT ≤ minRTT + 10ms | Select low-jitter packets where the PTP symmetry assumption holds; the tracked `minRTT` decays up 200µs/sample to adapt if the link degrades |
 | Innovation gate | jump ≤ 5ms, else reject | Reject transient jumps; after 5 consecutive rejections, the next jumping sample **hard re-anchors** the offset to its value (treated as a genuine clock step) |
 
-Drift rate is measured over a dedicated ≥500ms wall-time window (separate `_driftAnchor` pair) so the faster 4Hz therapy cadence cannot starve drift estimation of a long-enough interval.
+Drift rate is measured over a dedicated ≥500ms wall-time window (separate `_driftAnchor` pair) so the faster 4Hz in-session cadence cannot starve drift estimation of a long-enough interval.
 
 ### EMA Smoothing
 
@@ -271,7 +271,7 @@ Measurement and logging only: asymmetry values appear in debug output and the `G
 
 ## MACROCYCLE Command
 
-The therapy path. PRIMARY batches a whole macrocycle of events into a single `MC` message instead of sending motors one at a time. SECONDARY applies the clock offset once to `baseTime`, schedules every event on its `ActivationQueue`, and replies `MC_ACK`.
+The pattern path. PRIMARY batches a whole macrocycle of events into a single `MC` message instead of sending motors one at a time. SECONDARY applies the clock offset once to `baseTime`, schedules every event on its `ActivationQueue`, and replies `MC_ACK`.
 
 ### Wire Format (V5)
 
@@ -335,7 +335,7 @@ Connection health monitoring is unified with clock sync — there is no separate
 |-----------|-------|
 | Interval (acquiring) | 70ms until clock sync is valid (`SYNC_ACQUIRE_INTERVAL_MS`) |
 | Interval (idle) | 1 second (`KEEPALIVE_INTERVAL_MS`) |
-| Interval (therapy) | 250ms / 4Hz (`SYNC_ACTIVE_INTERVAL_MS`) |
+| Interval (session) | 250ms / 4Hz (`SYNC_ACTIVE_INTERVAL_MS`) |
 | Timeout | 6 seconds (`KEEPALIVE_TIMEOUT_MS`) without PRIMARY traffic |
 
 ### Connection Loss Detection
@@ -347,15 +347,15 @@ SECONDARY monitors traffic from PRIMARY; any PING or `MC` resets the timer:
 uint32_t lastKA = lastKeepaliveReceived;
 if (lastKA > 0 && (millis() - lastKA > KEEPALIVE_TIMEOUT_MS))
 {
-    handleKeepaliveTimeout();  // stop therapy + motors, DISCONNECTED -> CONNECTION_LOST, rescan
+    handleKeepaliveTimeout();  // stop the session + motors, DISCONNECTED -> CONNECTION_LOST, rescan
 }
 ```
 
-PRIMARY runs the mirror check only while a session is active (including paused): 6 seconds (`PRIMARY_KEEPALIVE_TIMEOUT_MS`, `main.cpp`) without a PONG or `MC_ACK` makes it send `STOP_SESSION`, stop its therapy engine, and shut down its own motors (`safeMotorShutdown()`); the main loop then sees the session end and moves its state machine through `STOPPING` to `IDLE`.
+PRIMARY runs the mirror check only while a session is active (including paused): 6 seconds (`PRIMARY_KEEPALIVE_TIMEOUT_MS`, `main.cpp`) without a PONG or `MC_ACK` makes it send `STOP_SESSION`, stop its session engine, and shut down its own motors (`safeMotorShutdown()`); the main loop then sees the session end and moves its state machine through `STOPPING` to `IDLE`.
 
 ### Recovery
 
-- **Link dropped** (BLE disconnect): both gloves stop therapy and motors and enter `CONNECTION_LOST`. The SECONDARY scans continuously and reconnects, but the session does not resume; it must be started again. A glove with no reconnect within 30 seconds (`CONNECTION_LOST_TIMEOUT_MS`) drops to `IDLE`.
+- **Link dropped** (BLE disconnect): both gloves stop the session and motors and enter `CONNECTION_LOST`. The SECONDARY scans continuously and reconnects, but the session does not resume; it must be started again. A glove with no reconnect within 30 seconds (`CONNECTION_LOST_TIMEOUT_MS`) drops to `IDLE`.
 - **Keepalive gap on a live link** (6 seconds without a PING or `MC`, but the BLE link never dropped): the SECONDARY stops its motors, enters `CONNECTION_LOST`, and restarts scanning at a low duty cycle. When PRIMARY traffic resumes it stops scanning and returns to `READY`. If a macrocycle arrived within the last 8 seconds (`MACROCYCLE_ACTIVE_WINDOW_MS`, longer than one macrocycle period), it goes back to `RUNNING` and keeps playing the PRIMARY's macrocycles.
 - `STOP_SESSION` clears that macrocycle record, so a stopped SECONDARY never returns to `RUNNING` this way.
 
@@ -378,7 +378,7 @@ Macrocycles sent before the first confirmation carry offset 0. From the first co
 START_SESSION:seq|timestamp
 ```
 
-PRIMARY sends when therapy starts. SECONDARY moves its state machine (and LED) to `RUNNING`. It does not gate playback on this: SECONDARY plays every valid `MC` it receives, whatever its state.
+PRIMARY sends when a session starts. SECONDARY moves its state machine (and LED) to `RUNNING`. It does not gate playback on this: SECONDARY plays every valid `MC` it receives, whatever its state.
 
 ### PAUSE_SESSION
 
@@ -386,7 +386,7 @@ PRIMARY sends when therapy starts. SECONDARY moves its state machine (and LED) t
 PAUSE_SESSION:seq|timestamp
 ```
 
-Temporarily halts therapy. PRIMARY stops generating macrocycles. SECONDARY only changes state (`PAUSED`, yellow LED); it does not cancel events already queued from the last `MC`, so that macrocycle can finish playing. The session clock freezes: paused time doesn't count toward the session length.
+Temporarily halts the session. PRIMARY stops generating macrocycles. SECONDARY only changes state (`PAUSED`, yellow LED); it does not cancel events already queued from the last `MC`, so that macrocycle can finish playing. The session clock freezes: paused time doesn't count toward the session length.
 
 ### RESUME_SESSION
 
@@ -402,7 +402,7 @@ Resumes paused session from where it stopped.
 STOP_SESSION:seq|timestamp
 ```
 
-Ends therapy session. SECONDARY drops every already-scheduled macrocycle event and stops its motors immediately, and session state is cleared.
+Ends the session. SECONDARY drops every already-scheduled macrocycle event and stops its motors immediately, and session state is cleared.
 
 ## Clock Synchronization
 
@@ -416,7 +416,7 @@ mc.clockOffset = syncProtocol.getCorrectedOffset();  // median/EMA offset + drif
 uint64_t localBaseTime = mc.baseTime + mc.clockOffset;
 ```
 
-`getCorrectedOffset()` extrapolates drift since the last accepted sample (drift capped at ±100 ppm, elapsed time capped at 10 s) and returns 0 until sync is valid or a warm start has its first confirmation. The older `calculateOffset()` / `applyCompensation()` helpers are not used on the therapy path.
+`getCorrectedOffset()` extrapolates drift since the last accepted sample (drift capped at ±100 ppm, elapsed time capped at 10 s) and returns 0 until sync is valid or a warm start has its first confirmation. The older `calculateOffset()` / `applyCompensation()` helpers are not used on the pattern path.
 
 ### Offset Usage
 
@@ -432,7 +432,7 @@ From `config.h`:
 |----------|-------|-------------|
 | `SYNC_ACQUIRE_INTERVAL_MS` | 70 | PING cadence until clock sync is valid (cold or warm start) |
 | `KEEPALIVE_INTERVAL_MS` | 1000 | PING cadence when idle (1Hz, unified keepalive + clock sync) |
-| `SYNC_ACTIVE_INTERVAL_MS` | 250 | PING cadence during therapy (4Hz) |
+| `SYNC_ACTIVE_INTERVAL_MS` | 250 | PING cadence during a session (4Hz) |
 | `KEEPALIVE_TIMEOUT_MS` | 6000 | 6 s without PRIMARY traffic = connection lost |
 | `SYNC_TIMEOUT_MS` | 2000 | Defined but not referenced anywhere |
 | `SYNC_RTT_QUALITY_THRESHOLD_US` | 60000 | RTT filter threshold (60ms) |

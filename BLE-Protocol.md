@@ -89,7 +89,7 @@ CMD:COMMAND_NAME\nKEY1:VALUE1\nKEY2:VALUE2\n\x04
 | Category             | Commands                                                                   | Count  |
 | -------------------- | -------------------------------------------------------------------------- | ------ |
 | Device Information   | INFO, BATTERY, PING                                                        | 3      |
-| Therapy Profiles     | PROFILE_LIST, PROFILE_LOAD, PROFILE_GET, PROFILE_CUSTOM                    | 4      |
+| Profiles     | PROFILE_LIST, PROFILE_LOAD, PROFILE_GET, PROFILE_CUSTOM                    | 4      |
 | Session Control      | SESSION_START, SESSION_PAUSE, SESSION_RESUME, SESSION_STOP, SESSION_STATUS | 5      |
 | Parameter Adjustment | PARAM_SET                                                                  | 1      |
 | Calibration          | CALIBRATE_START, CALIBRATE_BUZZ, CALIBRATE_STOP                            | 3      |
@@ -209,7 +209,7 @@ The separation is structural: `settings.bin` holds a single parameter block for 
 
 ### SESSION_START
 
-Starts a therapy session using the current profile, on both gloves. Refused unless the SECONDARY is connected.
+Starts a session using the current profile, on both gloves. Refused unless the SECONDARY is connected.
 
 ```
 Send: SESSION_START\x04
@@ -218,7 +218,7 @@ Recv: SESSION_STATUS:RUNNING\nELAPSED:0\nTOTAL:7200\nSESSION_ID:184467\n\x04
 
 - `TOTAL` is the session length in seconds from the active profile (correct for Custom); `ELAPSED` is always 0 here.
 - `SESSION_ID` identifies this session (see [SESSION_STATUS](#session_status)). Absent on older firmware.
-- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Primary glove error` (the PRIMARY is in `ERROR`: a boot hardware fault, held until reboot) · `ERROR:Secondary glove error` (the linked SECONDARY reported a boot hardware fault) · `ERROR:Secondary not connected` (therapy is bilateral, so the PRIMARY never starts alone; checked before the battery, and `INFO` shows it as `SECONDARY:0`) · `ERROR:Battery too low` (either glove's battery is low: two readings in a row below 3.8&nbsp;V, `BATTERY_LOW_VOLTAGE`, too low to finish a 2-hour session, and it clears only at 3.9&nbsp;V; the SECONDARY pushes its own level to the PRIMARY after every check; a glove with no reading yet is unknown and doesn't block the start) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses. · `ERROR:Cannot start in current state` — the state machine refused to enter `RUNNING`; therapy doesn't start.
+- Errors: `ERROR:Therapy engine not available` · `ERROR:Session already active` · `ERROR:Primary glove error` (the PRIMARY is in `ERROR`: a boot hardware fault, held until reboot) · `ERROR:Secondary glove error` (the linked SECONDARY reported a boot hardware fault) · `ERROR:Secondary not connected` (session is bilateral, so the PRIMARY never starts alone; checked before the battery, and `INFO` shows it as `SECONDARY:0`) · `ERROR:Battery too low` (either glove's battery is low: two readings in a row below 3.8&nbsp;V, `BATTERY_LOW_VOLTAGE`, too low to finish a 2-hour session, and it clears only at 3.9&nbsp;V; the SECONDARY pushes its own level to the PRIMARY after every check; a glove with no reading yet is unknown and doesn't block the start) · `ERROR:Sync not ready` — the SECONDARY is connected but bilateral clock sync hasn't converged (typically < 1 s after the gloves connect). Transient: retry after ~500 ms. Once the SECONDARY has been connected 10 s (`SYNC_START_FALLBACK_MS`) the start is accepted even without sync, with degraded bilateral timing — the same fallback auto-start uses. · `ERROR:Cannot start in current state` — the state machine refused to enter `RUNNING`; session doesn't start.
 - Pattern mapping nuance: the engine maps `PATTERN` `rndp`→RNDP, `sequential`→SEQUENTIAL, and `mirrored`→MIRRORED. MIRRORED is a random permutation forced identical on both hands, regardless of the `MIRROR` flag; for the other two patterns `MIRROR` decides whether the hands share a sequence.
 
 ### SESSION_PAUSE / SESSION_RESUME / SESSION_STOP
@@ -247,11 +247,11 @@ Recv: SESSION_STATUS:READY\nELAPSED:0\nTOTAL:0\nPROGRESS:0\nLAST_ID:184467\nLAST
 ```
 
 - `SESSION_STATUS` is one of the full 11 state names (see [Session States](#session-states)).
-- `ELAPSED`/`TOTAL` in seconds, `PROGRESS` 0–100 (integer). All three are `0` when no session exists. They stay live while `PAUSED`, and **`ELAPSED` holds still during a pause**: it counts therapy time, so paused time doesn't count toward the session length.
+- `ELAPSED`/`TOTAL` in seconds, `PROGRESS` 0–100 (integer). All three are `0` when no session exists. They stay live while `PAUSED`, and **`ELAPSED` holds still during a pause**: it counts session time, so paused time doesn't count toward the session length.
 - While a session is running or paused, `SESSION_ID` identifies it: a positive integer (31 random bits from the hardware RNG), unique for practical purposes even across reboots. Beside it, `PAUSED` gives the seconds paused so far (a pause in progress included), so a phone joining mid-session can place its start at now − `ELAPSED` − `PAUSED`. A bench `TEST` session has neither key and is never summarized.
 - While no session is running, the `LAST_*` keys describe **the most recent session that ended**, so a phone that wasn't watching can record exactly how it ended. They appear on every non-running reply and are absent until the first session ends.
   - `LAST_ID` — that session's `SESSION_ID`. Match on it: the summary persists in flash (`/last_session.bin`) across reboots and stays until the next session ends, so it may describe an older session than the one the phone is tracking.
-  - `LAST_ELAPSED` — wall-clock seconds from start to end, pauses included (unlike `ELAPSED`). `LAST_PAUSED` — how many of those seconds were paused. Therapy delivered = `LAST_ELAPSED − LAST_PAUSED`.
+  - `LAST_ELAPSED` — wall-clock seconds from start to end, pauses included (unlike `ELAPSED`). `LAST_PAUSED` — how many of those seconds were paused. Active time = `LAST_ELAPSED − LAST_PAUSED`.
   - `LAST_TOTAL` — the planned length (`TOTAL`).
   - `LAST_REASON` — `COMPLETED` (ran to `TOTAL`), `STOPPED` (`SESSION_STOP`, a serial stop or profile change, a diagnostic command, or the PRIMARY's stop reaching the SECONDARY), `CONNECTION_LOST` (the glove-to-glove link dropped), `POWER_OFF` (v3 power switch), `BATTERY` (either glove's battery read below 3.3&nbsp;V, `BATTERY_CRITICAL_VOLTAGE`, on two checks in a row, taken between pulses; a below-threshold reading is re-checked 5&nbsp;s later), `ERROR` (the linked SECONDARY reported a boot hardware fault while the session ran).
   - Not recorded: `TEST` sessions, and a session cut short by losing power without the switch (v2 has no switch; a battery pull or a crash leaves the previous summary in place).
@@ -307,7 +307,7 @@ Recv: STATUS:REBOOTING\n\x04
 
 ### THERAPY_LED_OFF
 
-Query or set whether the status LED stays off during therapy. Persisted to flash; synced to SECONDARY.
+Query or set whether the status LED stays off during a session. Persisted to flash; synced to SECONDARY.
 
 ```
 Send: THERAPY_LED_OFF\x04         → Recv: THERAPY_LED_OFF:false\n\x04       (query)
@@ -315,7 +315,7 @@ Send: THERAPY_LED_OFF:true\x04    → Recv: THERAPY_LED_OFF:true\n\x04        (s
 ```
 
 - Accepted set values: `true`/`false` (case-insensitive) or literal `1`/`0`.
-- A low battery overrides it: that glove's LED pulses orange during therapy either way.
+- A low battery overrides it: that glove's LED pulses orange during a session either way.
 - Errors: `ERROR:Profile manager not available` · `ERROR:Invalid value. Use: true/false or 1/0`
 
 ### DEBUG
@@ -324,7 +324,7 @@ Query or set debug mode. Same value rules, persistence, SECONDARY sync (`DEBUG_S
 
 ### TEST / STOP (debug, bare commands)
 
-`TEST\x04` / `STOP\x04` (also lowercase `test`/`stop`, exact match only) start/stop a hardware therapy test. Intercepted in `main.cpp::onBLEMessage()` **before** menu dispatch, on both PRIMARY and SECONDARY, with **no response sent**. A SECONDARY linked to its PRIMARY refuses `TEST`, and a link that comes up during a test ends it. Not intended for app use; slated for removal or debug-build gating.
+`TEST\x04` / `STOP\x04` (also lowercase `test`/`stop`, exact match only) start/stop a hardware motor test. Intercepted in `main.cpp::onBLEMessage()` **before** menu dispatch, on both PRIMARY and SECONDARY, with **no response sent**. A SECONDARY linked to its PRIMARY refuses `TEST`, and a link that comes up during a test ends it. Not intended for app use; slated for removal or debug-build gating.
 
 ## Parameters
 
@@ -389,8 +389,8 @@ Settings persist to flash (InternalFS on v2, LittleFS on v3) as binary `/setting
 | `IDLE` | No session; ready to start |
 | `CONNECTING` | Glove-to-glove link establishing — **never entered** |
 | `READY` | Connected, session not started |
-| `RUNNING` | Therapy active |
-| `PAUSED` | Therapy paused |
+| `RUNNING` | Session active |
+| `PAUSED` | Session paused |
 | `STOPPING` | Transitional — wait for `IDLE` |
 | `ERROR` | Boot hardware fault on the PRIMARY: no motor driver started, the motor task failed, or (v3) fewer than 4 motors. Starts are refused (`Primary glove error`) until the glove is rebooted; nothing else leaves this state. A SECONDARY fault doesn't show here, only as `Secondary glove error` on start |
 | `LOW_BATTERY` | Session still running on a low battery (below 3.8&nbsp;V); treat as `RUNNING`. Pause, stop and completion work as from `RUNNING`; returns to `RUNNING` if the battery recovers to 3.9&nbsp;V, and a session resumed on a low battery comes back as `LOW_BATTERY` |
@@ -461,6 +461,6 @@ Open issues in the current firmware; each is documented at its command or sectio
 
 USB serial (115200 baud, lines terminated by `\n` or `\r`, at most 95 characters) accepts a **serial-only** management set handled before BLE dispatch (`main.cpp::handleSerialCommand`):
 
-`SET_ROLE:PRIMARY|SECONDARY` (persists role + reboots; accepted at any time — only the pre-configuration boot window restricts input to this command) · `GET_ROLE` · `GET_VER` · `SET_PROFILE:REGULAR|NOISY|HYBRID|GENTLE` (persists + reboots) · `GET_PROFILE` · `LATENCY_ON` / `LATENCY_ON_VERBOSE` / `LATENCY_OFF` / `GET_LATENCY` / `RESET_LATENCY` · `GET_CLOCK_SYNC` / `GET_SYNC_STATS` / `RESET_CLOCK_SYNC` · `MOTOR_DIAG` (buzz every channel) / `MOTOR_PRESENT` (open-load probe of every motor port; restricts therapy patterns to the motors found) / `MOTOR_TEST:<n>` (drive finger `n`, 0 = index, for 2 s at full amplitude) — assembly QA, each stops a running session first · `FACTORY_RESET` (deletes `/settings.bin`, `/custom.bin` and the last-session summary `/last_session.bin`, reboots) · `REBOOT`
+`SET_ROLE:PRIMARY|SECONDARY` (persists role + reboots; accepted at any time — only the pre-configuration boot window restricts input to this command) · `GET_ROLE` · `GET_VER` · `SET_PROFILE:REGULAR|NOISY|HYBRID|GENTLE` (persists + reboots) · `GET_PROFILE` · `LATENCY_ON` / `LATENCY_ON_VERBOSE` / `LATENCY_OFF` / `GET_LATENCY` / `RESET_LATENCY` · `GET_CLOCK_SYNC` / `GET_SYNC_STATS` / `RESET_CLOCK_SYNC` · `MOTOR_DIAG` (buzz every channel) / `MOTOR_PRESENT` (open-load probe of every motor port; restricts session patterns to the motors found) / `MOTOR_TEST:<n>` (drive finger `n`, 0 = index, for 2 s at full amplitude) — assembly QA, each stops a running session first · `FACTORY_RESET` (deletes `/settings.bin`, `/custom.bin` and the last-session summary `/last_session.bin`, reboots) · `REBOOT`
 
 Any serial input not matching those falls through to the same handler as BLE messages — so the full command set above is also usable over serial on a PRIMARY device. Serial-only command output is human-readable log text, not the `KEY:VALUE\x04` wire format.
