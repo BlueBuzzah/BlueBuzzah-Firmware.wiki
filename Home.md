@@ -1,13 +1,13 @@
 # BlueBuzzah Firmware Wiki
 
-Technical documentation for the BlueBuzzah bilateral haptic therapy gloves implementing vibrotactile Coordinated Reset (vCR) therapy. One firmware codebase supports two hardware generations: v2 (Adafruit Feather nRF52840, 4 motors) and v3 (ESP32-S3-WROOM-1U-N8R8, 5 motors).
+Technical documentation for the BlueBuzzah bilateral haptic gloves, which implement vibrotactile Coordinated Reset (vCR) stimulation. One firmware codebase supports two hardware generations: v2 (Adafruit Feather nRF52840, 4 motors) and v3 (ESP32-S3-WROOM-1U-N8R8, 5 motors).
 
 ## Quick Navigation
 
 ### Getting Started
 
 - [Quick Start](Quick-Start) - Hardware setup, build, and first boot
-- [System Concepts](System-Concepts) - Understanding vCR therapy and bilateral synchronization
+- [System Concepts](System-Concepts) - Understanding vCR stimulation and bilateral synchronization
 
 ### Architecture
 
@@ -56,7 +56,7 @@ flowchart LR
         P1["Config &<br/>Monitoring"]
     end
     subgraph Primary["PRIMARY Glove"]
-        P2["Orchestrates<br/>Therapy Timing"]
+        P2["Orchestrates<br/>Session Timing"]
     end
     subgraph Secondary["SECONDARY Glove"]
         P3["Follows PRIMARY<br/>Commands"]
@@ -97,11 +97,11 @@ Board differences live in `include/board_config.h`, selected by the `BOARD_BLUEB
 
 ### PRIMARY-SECONDARY Architecture
 
-- **PRIMARY**: Controls therapy timing, connects to smartphone and SECONDARY
+- **PRIMARY**: Controls session timing, connects to smartphone and SECONDARY
 - **SECONDARY**: Follows PRIMARY commands for synchronized bilateral stimulation
 - Only PRIMARY advertises (as "BlueBuzzah"); SECONDARY scans for that name and connects to it
 
-### vCR Therapy Patterns
+### vCR Patterns
 
 - **Random Permutation (RNDP)**: Each finger activated once per cycle in random order
 - **Mirrored**: Same finger sequence on both hands (noisy vCR)
@@ -123,7 +123,7 @@ Board differences live in `include/board_config.h`, selected by the `BOARD_BLUEB
 | Hardware init                | Brief                    | Cyan, fast blink (v3: red double blink for 5s if fewer than 4 motors are detected, then `ERROR`) |
 | Waiting for the other glove  | Indefinite (no timeout)  | Blue, slow breathe                              |
 | Gloves connected             | Instant                  | Solid green, plus a short index-finger buzz     |
-| PRIMARY waiting for phone    | Up to 30s                | Solid green; therapy auto-starts if no phone connects (green slow pulse) |
+| PRIMARY waiting for phone    | Up to 30s                | Solid green; a session auto-starts if no phone connects (green slow pulse) |
 | BLE init failed              | Indefinite               | Red, slow blink                                 |
 | Boot hardware fault (`ERROR`) | Until reboot            | Red, slow blink; sessions refused               |
 
@@ -132,8 +132,8 @@ Board differences live in `include/board_config.h`, selected by the `BOARD_BLUEB
 | Category    | Commands                                                                             | Description                   |
 | ----------- | ------------------------------------------------------------------------------------ | ----------------------------- |
 | Device Info | `INFO`, `BATTERY`, `PING`                                                            | Device status and diagnostics |
-| Profiles    | `PROFILE_LIST`, `PROFILE_LOAD`, `PROFILE_GET`, `PROFILE_CUSTOM`, `PARAM_SET`         | Therapy configuration (only Custom is editable) |
-| Session     | `SESSION_START`, `SESSION_PAUSE`, `SESSION_RESUME`, `SESSION_STOP`, `SESSION_STATUS` | Therapy control               |
+| Profiles    | `PROFILE_LIST`, `PROFILE_LOAD`, `PROFILE_GET`, `PROFILE_CUSTOM`, `PARAM_SET`         | Session configuration (only Custom is editable) |
+| Session     | `SESSION_START`, `SESSION_PAUSE`, `SESSION_RESUME`, `SESSION_STOP`, `SESSION_STATUS` | Session control               |
 | Calibration | `CALIBRATE_START`, `CALIBRATE_BUZZ`, `CALIBRATE_STOP`                                | Motor testing                 |
 | System      | `HELP`, `RESTART`, `THERAPY_LED_OFF`, `DEBUG`                                        | System operations             |
 | Debug       | `TEST`, `STOP`                                                                       | Hardware test (no response; not for app use) |

@@ -98,7 +98,7 @@ Power on both devices (order and timing don't matter; PRIMARY advertises and SEC
 | 2    | Cyan fast blink    | Hardware initialized, BLE starting                   |
 | 3    | Blue breathe       | IDLE: advertising (PRIMARY) or scanning (SECONDARY)  |
 | 4    | Solid green        | READY: gloves connected                              |
-| 5    | Green pulse        | RUNNING: therapy auto-started after 30s with no phone |
+| 5    | Green pulse        | RUNNING: a session auto-started after 30s with no phone |
 
 > [!WARNING]
 > There is no connection timeout. If the gloves stay on blue breathe, they haven't found each other; they keep trying indefinitely. A red slow blink means BLE initialization failed, or the glove has a boot hardware fault (`ERROR`, no motor driver or too few motors) and refuses sessions until rebooted. See [Boot Sequence](Boot-Sequence) for troubleshooting.
@@ -123,7 +123,7 @@ Recv: CMD:INFO
 
 v3 reports `HW:v3` and `MOTORS:5`. `BATS` is `0.00` when no SECONDARY is connected.
 
-If the gloves were solid green for 30s before the phone connected, therapy has already auto-started (`STATUS:RUNNING`). Send `SESSION_STOP` before steps 7 and 8; calibration and profile loading are refused during a session.
+If the gloves were solid green for 30s before the phone connected, a session has already auto-started (`STATUS:RUNNING`). Send `SESSION_STOP` before steps 7 and 8; calibration and profile loading are refused during a session.
 
 ## 7. Test Motors (Calibration Mode)
 
@@ -156,7 +156,7 @@ Recv: CMD:CALIBRATE_STOP
       MODE:NORMAL
 ```
 
-## 8. Start a Therapy Session
+## 8. Start a Session
 
 ```
 Send: PROFILE_LOAD:2
@@ -213,7 +213,7 @@ pio test -e native_penta
 
 ## Next Steps
 
-- [System Concepts](System-Concepts) - Understand vCR therapy and bilateral sync
+- [System Concepts](System-Concepts) - Understand vCR stimulation and bilateral sync
 - [Architecture](Architecture) - Deep dive into firmware design
 - [BLE Protocol](BLE-Protocol) - Complete command reference
 - [Boot Sequence](Boot-Sequence) - LED indicators and troubleshooting
