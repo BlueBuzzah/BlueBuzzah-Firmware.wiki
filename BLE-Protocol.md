@@ -202,7 +202,7 @@ Custom's editable parameters live in their own file, `/custom.bin`, separate fro
 
 The separation is structural: `settings.bin` holds a single parameter block for the active profile and is rewritten by `PROFILE_LOAD` for **every** profile, so it cannot also hold Custom's values.
 
-- Precedence on load: built-in defaults → `settings.bin` → `custom.bin` (the override wins).
+- Precedence on load: built-in defaults → `custom.bin` (the override wins). For Custom, `settings.bin` supplies only the role and profile, never parameters.
 - The override is re-applied on both `PROFILE_LOAD:4` and the boot path, so a device that reboots with Custom active keeps the user's values.
 - Fields are revalidated against the current bounds on load; an out-of-range field falls back to the built-in default rather than rejecting the whole record.
 - `FACTORY_RESET` deletes `/custom.bin` as well as `/settings.bin`.
