@@ -209,7 +209,7 @@ SECONDARY:  [1, 3, 0, 2]  (Different random sequence)
 | --------- | ------- | ---------- | -------------------- |
 | TIME_ON   | 100ms   | 50-200ms   | Vibration duration   |
 | TIME_OFF  | 67ms    | 30-200ms   | Inter-burst interval |
-| JITTER    | 0% (Regular), 23.5% (Noisy, Hybrid, Custom) | 0-50% | Random shift of each burst onset |
+| JITTER    | 0% (Regular, Custom), 23.5% (Noisy, Hybrid, Quick Test) | 0-50% | Random shift of each burst onset |
 | SESSION   | 120min  | 1-240min   | Session duration     |
 
 ### Macrocycle Structure
@@ -254,7 +254,7 @@ gantt
 | ID  | Profile     | Jitter | Mirror | Description                                    |
 | --- | ----------- | ------ | ------ | ---------------------------------------------- |
 | 1   | Regular vCR | 0%     | No     | Non-mirrored, no jitter                        |
-| 2   | Noisy vCR   | 23.5%  | Yes    | Mirrored, default research protocol            |
+| 2   | Noisy vCR   | 23.5%  | Yes    | Mirrored with jitter                           |
 | 3   | Hybrid vCR  | 23.5%  | No     | Non-mirrored with jitter                       |
 | 4   | Custom vCR  | 0%     | No     | Amplitude 100%; defaults match Regular vCR; the only editable profile |
 | 5   | Gentle      | 15%    | Yes    | Lower amplitude (30-70%), sequential           |
