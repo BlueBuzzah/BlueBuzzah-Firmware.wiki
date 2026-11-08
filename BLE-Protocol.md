@@ -349,7 +349,7 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 > [!IMPORTANT]
 > `TYPE`, `FREQ`, and `PATTERN` are accepted by `ProfileManager::setParameter` but rejected by the `PROFILE_CUSTOM`/`PARAM_SET` handlers whenever Custom is the active profile — and Custom is the only editable profile. In practice this means **they cannot be set over BLE at all**. They are listed here because they still appear in `PROFILE_GET` output.
 >
-> `FREQ` in particular is inert: the profile field is stored and reported, but never reaches the DRV2605. Burst frequency is 250 Hz, except Custom vCR, which randomizes it between 210 and 255 Hz.
+> `FREQ` in particular is inert: the profile field is stored and reported, but never reaches the DRV2605. Burst frequency is 250 Hz for every profile; no built-in profile randomizes it.
 
 > [!NOTE]
 > `AMPMIN` and `AMPMAX` are cross-checked against each other. Because keys are applied **in order**, a client moving the whole amplitude window must order its writes so the window is widened first — e.g. going from 30/70 to 80/100, send `AMPMAX:100` before `AMPMIN:80`, otherwise `AMPMIN:80` is rejected against the still-stored max of 70. Every valid target pair is reachable in two writes, but only in the correct order.
@@ -358,7 +358,7 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 > `MIRROR` accepts any integer (no boolean validation).
 
 > [!NOTE]
-> **Jitter is limited at macrocycle generation, not at input.** The requested `JITTER` is always accepted up to 50%, but each onset's shift is capped at (`OFF` − 6&nbsp;ms) / 2, so adjacent bursts stay at least `MIN_INTER_BURST_GAP_MS` (5 ms) apart after event times round to whole milliseconds — consecutive bursts closer than that mask one another. At `ON:100 OFF:67` the cap is about 36.5%. At `ON:200 OFF:30`, 50% requested yields roughly 10.4% effective (the ±57.5&nbsp;ms shift is capped at ±12&nbsp;ms). The researched defaults (`ON:100 OFF:67 JITTER:23.5`) are never clamped.
+> **Jitter is limited at macrocycle generation, not at input.** The requested `JITTER` is always accepted up to 50%, but each onset's shift is capped at (`OFF` − 6&nbsp;ms) / 2, so adjacent bursts stay at least `MIN_INTER_BURST_GAP_MS` (5 ms) apart after event times round to whole milliseconds — consecutive bursts closer than that mask one another. At `ON:100 OFF:67` the cap is about 36.5%. At `ON:200 OFF:30`, 50% requested yields roughly 10.4% effective (the ±57.5&nbsp;ms shift is capped at ±12&nbsp;ms). The Custom defaults (`ON:100 OFF:67 JITTER:0`) are never clamped, and neither is the 23.5% jitter of the built-in profiles that use it.
 
 > [!NOTE]
 > **`FINGERS` is applied at `SESSION_START`.** It sets how many fingers per hand the pattern drives; valid range is `1..MOTORS` for the connected board (validated in `ProfileManager::setParameter`). `MenuController::handleSessionStart` initializes `numFingers = MAX_ACTUATORS` and, when a profile is loaded, overrides it with `profile->numFingers`. If no profile value is set (or no profile is loaded), the session drives all `MOTORS` fingers. On v3 the boot-time motor-presence probe restricts patterns to the motors it detected, so the session drives at most that many fingers.
@@ -370,11 +370,11 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 | 1 | `regular_vcr` | Regular vCR — non-mirrored, no jitter (default) | 250 | 100/67 | 0% | 100–100 | 120 min | rndp | no |
 | 2 | `noisy_vcr` | Noisy vCR — mirrored, 23.5% jitter | 250 | 100/67 | 23.5% | 100–100 | 120 min | rndp | yes |
 | 3 | `hybrid_vcr` | Hybrid vCR — non-mirrored, 23.5% jitter | 250 | 100/67 | 23.5% | 100–100 | 120 min | rndp | no |
-| 4 | `custom_vcr` | Custom vCR — the only user-editable profile | 250 | 100/67 | 23.5% | 70–100 | 120 min | rndp | no |
+| 4 | `custom_vcr` | Custom vCR — the only user-editable profile | 250 | 100/67 | 0% | 100–100 | 120 min | rndp | no |
 | 5 | `gentle` | Gentle — lower amplitude | 250 | 80/87 | 15% | 30–70 | 60 min | sequential | yes |
 | 6 | `quick_test` | Quick test — 5 minutes | 250 | 100/67 | 23.5% | 50–100 | 5 min | rndp | yes |
 
-Profile 4 is the only profile `PROFILE_CUSTOM` and `PARAM_SET` will edit; the values above are its first-use defaults, restored by `FACTORY_RESET`. Burst frequency is 250 Hz on every profile except Custom vCR, which randomizes each finger per pattern between 210 and 255 Hz. Every profile's `FINGERS` defaults to the board's motor count (4 on v2, 5 on v3).
+Profile 4 is the only profile `PROFILE_CUSTOM` and `PARAM_SET` will edit; the values above are its first-use defaults, restored by `FACTORY_RESET`. Custom's defaults match Regular vCR. Burst frequency is 250 Hz on every profile; none randomizes it. Every profile's `FINGERS` defaults to the board's motor count (4 on v2, 5 on v3).
 
 `SESSION_START` drives each profile's configured `AMP` range: a session runs at a fixed amplitude when min and max are equal, and randomises per burst within the range otherwise.
 

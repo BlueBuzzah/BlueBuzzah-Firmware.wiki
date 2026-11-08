@@ -289,7 +289,7 @@ MC:seq|baseHigh|baseLow|offHigh|offLow|dur|count|d,f,a[,fo]|d,f,a[,fo]|...
 | d | Delta from `baseTime` to this event's activation (ms) |
 | f | SECONDARY motor index, 0 to motors − 1 (0=Index, 1=Middle, 2=Ring, 3=Pinky, 4=Thumb on v3). In non-mirrored patterns the PRIMARY plays a different finger for the same event; that index is not sent |
 | a | Amplitude percentage (0-100) |
-| fo | Frequency offset (**optional**, omitted when 0): `fo = (freqHz − 200) / 5`, decoded as `freqHz = 200 + fo × 5` (`MACROCYCLE_FREQ_BASE` = 200, `MACROCYCLE_FREQ_STEP` = 5). `10` (250 Hz) on every profile except Custom vCR, which sends `2`-`11` (210-255 Hz); an omitted `fo` decodes as 200 Hz |
+| fo | Frequency offset (**optional**, omitted when 0): `fo = (freqHz − 200) / 5`, decoded as `freqHz = 200 + fo × 5` (`MACROCYCLE_FREQ_BASE` = 200, `MACROCYCLE_FREQ_STEP` = 5). `10` (250 Hz) on every built-in profile; with frequency randomization on it would be `2`-`11` (210-255 Hz). An omitted `fo` decodes as 200 Hz |
 
 ### Example
 
@@ -297,7 +297,7 @@ MC:seq|baseHigh|baseLow|offHigh|offLow|dur|count|d,f,a[,fo]|d,f,a[,fo]|...
 MC:1|0|5050000|0|12345|100|12|0,0,100,10|167,1,100,10|334,2,100,10|...
 ```
 
-Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event, 12 events (a v2 glove). Each event fires at `baseTime` plus its `d`; `baseTime` sits a small guard before the first slot so jittered deltas stay positive, so the first delta need not be 0. Here the first event fires `baseTime + 0ms` on finger 0 at 100%; the third fires `baseTime + 334ms` on finger 2 at 100%. Each has `fo=10` → 250Hz (a fixed-frequency profile; Custom vCR varies it).
+Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event, 12 events (a v2 glove). Each event fires at `baseTime` plus its `d`; `baseTime` sits a small guard before the first slot so jittered deltas stay positive, so the first delta need not be 0. Here the first event fires `baseTime + 0ms` on finger 0 at 100%; the third fires `baseTime + 334ms` on finger 2 at 100%. Each has `fo=10` → 250Hz, as on every built-in profile.
 
 ### Rejected and Skipped Macrocycles
 
@@ -318,10 +318,10 @@ SECONDARY's acknowledgement carries no payload. Its always-present timestamp fie
 
 ### Frequency Randomization
 
-Each session start applies the profile's `frequencyRandomization` flag. Only Custom vCR has it on; every other profile carries 250 Hz (`fo=10`).
+Each session start applies the profile's `frequencyRandomization` flag. No built-in profile has it on, so every profile carries 250 Hz (`fo=10`).
 
 - PRIMARY draws `freq = frequencyMin + random(0, steps) × 5`, where `steps = (frequencyMax − frequencyMin) / 5`, so the upper bound is excluded.
-- Custom vCR's range is 210-260 Hz, so bursts play at **210-255 Hz** in 5 Hz steps.
+- The built-in profiles' range is 210-260 Hz, so with randomization on bursts would play at **210-255 Hz** in 5 Hz steps.
 - Each glove's motor task writes the event's frequency to the driver's LRA period register while it prepares the burst, off the activation's critical path.
 - Each finger gets an independent random frequency, encoded as `fo` in the `MC` event and decoded by SECONDARY. There is no `BUZZ` traffic.
 

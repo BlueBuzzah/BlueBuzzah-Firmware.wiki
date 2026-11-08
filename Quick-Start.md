@@ -184,7 +184,7 @@ Right after the gloves connect, `SESSION_START` may return `ERROR:Sync not ready
 | 1   | Regular VCR | Non-mirrored, no jitter                      |
 | 2   | Noisy VCR   | Mirrored with 23.5% jitter                   |
 | 3   | Hybrid VCR  | Non-mirrored with 23.5% jitter               |
-| 4   | Custom VCR  | Amplitude randomized 70-100%; the only editable profile |
+| 4   | Custom VCR  | Starts as Regular VCR; the only editable profile |
 | 5   | Gentle      | Lower amplitude, sequential pattern          |
 | 6   | Quick Test  | 5-minute session for testing                 |
 

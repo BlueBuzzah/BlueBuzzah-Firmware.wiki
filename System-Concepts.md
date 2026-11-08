@@ -256,13 +256,13 @@ gantt
 | 1   | Regular vCR | 0%     | No     | Non-mirrored, no jitter                        |
 | 2   | Noisy vCR   | 23.5%  | Yes    | Mirrored, default research protocol            |
 | 3   | Hybrid vCR  | 23.5%  | No     | Non-mirrored with jitter                       |
-| 4   | Custom vCR  | 23.5%  | No     | Amplitude randomized 70-100%; the only editable profile |
+| 4   | Custom vCR  | 0%     | No     | Amplitude 100%; defaults match Regular vCR; the only editable profile |
 | 5   | Gentle      | 15%    | Yes    | Lower amplitude (30-70%), sequential           |
 | 6   | Quick Test  | 23.5%  | Yes    | 5-minute session for testing                   |
 
-### Custom vCR Frequency Randomization
+### Frequency Randomization
 
-The Custom vCR profile randomizes motor frequency per finger, per pattern: 210-255 Hz in 5 Hz steps, like the original firmware's `randrange(210, 260, 5)`. Both gloves play each burst at the same frequency, carried in the macrocycle. Every other profile runs at 250 Hz.
+No built-in profile randomizes motor frequency: every profile runs at 250 Hz. The firmware can still randomize it per finger, per pattern (210-255 Hz in 5 Hz steps, like the original firmware's `randrange(210, 260, 5)`), with each burst's frequency carried in the macrocycle so both gloves match.
 
 ### Custom Parameters
 
