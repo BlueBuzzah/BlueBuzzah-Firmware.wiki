@@ -16,7 +16,7 @@ Understanding the core concepts behind BlueBuzzah bilateral haptic stimulation.
 
 1. **Random Pattern Generation**: Each cycle activates fingers in a randomized order
 2. **Precise Timing**: Sub-millisecond timing control for consistent stimulation
-3. **Jitter Introduction**: Slight timing variations, as the research protocols used
+3. **Jitter Introduction**: Slight timing variations, as the study's noisy vCR arm used
 4. **Bilateral Synchronization**: Both hands receive coordinated stimulation
 
 ## PRIMARY-SECONDARY Architecture
@@ -209,7 +209,7 @@ SECONDARY:  [1, 3, 0, 2]  (Different random sequence)
 | --------- | ------- | ---------- | -------------------- |
 | TIME_ON   | 100ms   | 50-200ms   | Vibration duration   |
 | TIME_OFF  | 67ms    | 30-200ms   | Inter-burst interval |
-| JITTER    | 0% (Regular, Custom), 23.5% (Noisy, Hybrid, Quick Test) | 0-50% | Random shift of each burst onset |
+| JITTER    | 0% (Regular, Custom), 15% (Gentle), 23.5% (Noisy, Hybrid, Quick Test) | 0-50% | Random shift of each burst onset |
 | SESSION   | 120min  | 1-240min   | Session duration     |
 
 ### Macrocycle Structure
