@@ -79,7 +79,7 @@ CMD:COMMAND_NAME\nKEY1:VALUE1\nKEY2:VALUE2\n\x04
 - Booleans are emitted as lowercase `true`/`false`. Floats use fixed decimals as specified per command.
 
 > [!NOTE]
-> **TX size limit — ~510 bytes, chunked over notifications.** Responses are built in a 512-byte buffer (`RESPONSE_BUFFER_SIZE`, `menu_controller.h`); a line that would overflow it is skipped, so an oversized response arrives with its trailing lines missing rather than being dropped. Responses are queued and sent as one or more BLE notification packets: each notification carries one ATT packet of at most MTU − 3 bytes (and at most `BLE_CHUNK_SIZE`, 100 bytes, on v3), so a long response — `HELP` (~400 bytes) is the common case — arrives as **multiple notification packets on the RX characteristic**, and every response does on a link left at the default 23-byte MTU. Clients **MUST concatenate incoming notification payloads and wait for the trailing `\x04` (EOT)** before parsing; treating each notification as a complete response will truncate multi-packet replies.
+> **TX size limit — ~510 bytes, chunked over notifications.** Responses are built in a 512-byte buffer (`RESPONSE_BUFFER_SIZE`, `menu_controller.h`); a line that would overflow it is skipped, so an oversized response arrives with its trailing lines missing rather than being dropped. Responses are queued and sent as one or more BLE notification packets: each notification carries one ATT packet of at most MTU − 3 bytes, so a long response — `HELP` (~400 bytes) is the common case — arrives as **multiple notification packets on the RX characteristic**, and every response does on a link left at the default 23-byte MTU. Clients **MUST concatenate incoming notification payloads and wait for the trailing `\x04` (EOT)** before parsing; treating each notification as a complete response will truncate multi-packet replies.
 
 > [!NOTE]
 > **There are no unsolicited firmware→phone messages.** Session completion and secondary-glove loss are only observable by polling — and only `SESSION_STATUS` exposes the full state, including the battery states (see [Session States](#session-states)). Error states are never raised at all. Every response is a direct reply to a phone command.
@@ -291,7 +291,7 @@ Send: CALIBRATE_STOP\x04               → Recv: MODE:NORMAL\n\x04
 
 Lists command names, one `COMMAND:<name>` line each.
 
-- The response (21 lines with the leading `CMD:HELP`, ~410 bytes) fits under the 511-byte TX cap but exceeds a single BLE notification (MTU − 3 = 197 bytes at the 200-byte MTU; 100 bytes, `BLE_CHUNK_SIZE`, on v3) — it arrives as **multiple notification packets**. Clients must reassemble notifications until `\x04` (EOT); see [Responses](#responses-glove--app).
+- The response (21 lines with the leading `CMD:HELP`, ~410 bytes) fits under the 511-byte TX cap but exceeds a single BLE notification (MTU − 3 = 197 bytes at the 200-byte MTU) — it arrives as **multiple notification packets**. Clients must reassemble notifications until `\x04` (EOT); see [Responses](#responses-glove--app).
 - Errors: none.
 
 ### RESTART
