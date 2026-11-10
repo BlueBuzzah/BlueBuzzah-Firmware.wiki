@@ -402,7 +402,7 @@ Resumes paused session from where it stopped.
 STOP_SESSION:seq|timestamp
 ```
 
-Ends the session. The PRIMARY sends it whenever its session ends while the SECONDARY is linked: phone stop, completion, `TEST` stop, battery, fault or keepalive timeout. Both gloves drop every already-scheduled macrocycle event and stop their motors at once, and session state is cleared.
+Ends the session. The PRIMARY sends it whenever its session ends while the SECONDARY is linked: phone stop, completion, `TEST` stop, a serial motor diagnostic, battery, fault or keepalive timeout. Both gloves drop every already-scheduled macrocycle event and stop their motors at once, and session state is cleared. A reboot or power-off sends nothing: the SECONDARY sees the link drop instead.
 
 ## Clock Synchronization
 

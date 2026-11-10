@@ -411,7 +411,7 @@ sequenceDiagram
     end
 
     TE->>TE: stop()
-    Note over MC,TE: loop() fires STOP_SESSION + STOPPED (FSM to IDLE)
+    Note over MC,TE: loop() clears the queues and sends STOP_SESSION to a linked SECONDARY, then fires STOP_SESSION + STOPPED (FSM to IDLE)
 ```
 
 ### Bilateral Synchronization Flow
