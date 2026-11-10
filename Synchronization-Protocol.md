@@ -153,7 +153,7 @@ if (_sampleCount >= MIN_SAMPLES && oneWay > OUTLIER_MULT * smoothedLatency) {
 ### Usage
 
 - PING/PONG probing occurs periodically during a session
-- PRIMARY derives each macrocycle's lead time from it: 2 × smoothed one-way latency + 6 × its smoothed deviation + 15 ms overhead, clamped to 70–150 ms (`calculateAdaptiveLeadTime`; 70 ms before the first sample)
+- From it, PRIMARY derives the minimum lead a macrocycle must still have when it goes out, or it is skipped: 2 × smoothed one-way latency + 6 × its smoothed deviation + 15 ms overhead, clamped to 70–150 ms (`calculateAdaptiveLeadTime`; 70 ms before the first sample)
 - Ensures both gloves buzz within acceptable sync window
 
 ## PTP-Style Clock Synchronization
@@ -305,7 +305,7 @@ Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event,
 - A frame that parses but whose `baseTime + offset` lands more than 5 seconds from the SECONDARY's clock plays nothing but **is** acknowledged, so PRIMARY does not retry.
 - A SECONDARY in `CRITICAL_BATTERY` or `ERROR` acknowledges each frame but plays nothing, until the PRIMARY ends the session.
 - Individual events with amplitude 0 or a finger index ≥ the SECONDARY's motor count are skipped; the rest of the frame plays.
-- Individual events already more than 5 ms past their time when the frame arrives (`MACROCYCLE_LATE_EVENT_TOLERANCE_US`) are dropped, never played late; the rest of the frame plays. The SECONDARY prints one `[MACROCYCLE] Dropped N late events` line and still sends `MC_ACK`. PRIMARY never plays a late macrocycle either: it skips whole grid periods instead.
+- Individual events already more than 5 ms past their time when the frame arrives (`MACROCYCLE_LATE_EVENT_TOLERANCE_US`) are dropped, never played late; the rest of the frame plays. The SECONDARY prints one `[MACROCYCLE] Dropped N late events` line and still sends `MC_ACK`. Either glove's motor task also drops an activation that is that late when its turn comes, for example after a `loop()` stall, and prints `[MOTOR_TASK] Dropped late ACTIVATE`. PRIMARY never plays a late macrocycle either: it skips whole grid periods instead.
 - If PRIMARY can't queue a macrocycle for the SECONDARY (serialization fails or the BLE TX queue refuses it), it skips that macrocycle locally too, so one hand never plays alone.
 - On both gloves, a new macrocycle replaces any activations still queued from the previous one. Pending turn-offs still run, so a motor that is on always stops. A frame whose events are all dropped replaces nothing.
 

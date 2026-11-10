@@ -116,7 +116,7 @@ The key challenge: Both hands must feel simultaneous stimulation.
 
 3. **Hardware Timebase**
    - All sync timestamps come from a 1MHz free-running counter, giving true 1µs resolution: nRF52840 TIMER4 + HFXO crystal on v2, `esp_timer_get_time()` on v3
-   - PRIMARY schedules every event at an absolute `baseTime` on a fixed macrocycle grid, starting at now + adaptive lead time (70-150ms from measured RTT; the 70ms minimum until the first RTT sample is in, e.g. right after an auto-start or a PHY change resets the RTT statistics). `baseTime` sits just before the first slot so jittered event times stay positive. A macrocycle that can't be sent a full lead time ahead is skipped, never compressed. SECONDARY converts `baseTime` to its own clock with the offset carried in the `MC` message
+   - PRIMARY schedules every event at an absolute `baseTime` on a fixed macrocycle grid, starting 300ms from now (`SYNC_MAX_LEAD_TIME_US + MACROCYCLE_PREPARE_MARGIN_US`). Every macrocycle goes out at its prepare point, that far before its first onset. `baseTime` sits just before the first slot so jittered event times stay positive. A macrocycle with less than the adaptive lead (70-150ms from measured RTT) left when it goes out is skipped, never compressed. SECONDARY converts `baseTime` to its own clock with the offset carried in the `MC` message
    - PING/PONG runs every 70ms until sync is valid (~350ms after the gloves connect), then 1Hz when idle and 4Hz during a session for tighter drift tracking
 
 See [Synchronization Protocol](Synchronization-Protocol) for detailed PTP algorithm and quality filtering.
