@@ -305,8 +305,9 @@ Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event,
 - A frame that parses but whose `baseTime + offset` lands more than 5 seconds from the SECONDARY's clock plays nothing but **is** acknowledged, so PRIMARY does not retry.
 - A SECONDARY in `CRITICAL_BATTERY` or `ERROR` acknowledges each frame but plays nothing, until the PRIMARY ends the session.
 - Individual events with amplitude 0 or a finger index ≥ the SECONDARY's motor count are skipped; the rest of the frame plays.
+- Individual events already more than 5 ms past their time when the frame arrives (`MACROCYCLE_LATE_EVENT_TOLERANCE_US`) are dropped, never played late; the rest of the frame plays. The SECONDARY prints one `[MACROCYCLE] Dropped N late events` line and still sends `MC_ACK`. PRIMARY never plays a late macrocycle either: it skips whole grid periods instead.
 - If PRIMARY can't queue a macrocycle for the SECONDARY (serialization fails or the BLE TX queue refuses it), it skips that macrocycle locally too, so one hand never plays alone.
-- On the SECONDARY, a new macrocycle replaces any events still queued from the previous one.
+- On both gloves, a new macrocycle replaces any activations still queued from the previous one. Pending turn-offs still run, so a motor that is on always stops. A frame whose events are all dropped replaces nothing.
 
 ### MACROCYCLE_ACK
 
