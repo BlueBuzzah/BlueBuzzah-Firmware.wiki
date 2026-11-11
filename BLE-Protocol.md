@@ -210,7 +210,7 @@ Custom's editable parameters live in their own file, `/custom.bin`, separate fro
 
 The separation is structural: `settings.bin` holds a single parameter block for the active profile and is rewritten by `PROFILE_LOAD` for **every** profile, so it cannot also hold Custom's values.
 
-- Precedence on load: built-in defaults → `custom.bin` (the override wins). For Custom, `settings.bin` supplies only the role and profile, never parameters.
+- Precedence on load: built-in defaults → `custom.bin` (the override wins). `settings.bin` supplies only the role and profile, never parameters, for every profile.
 - The override is re-applied on both `PROFILE_LOAD:4` and the boot path, so a device that reboots with Custom active keeps the user's values.
 - Fields are revalidated against the current bounds on load; an out-of-range field falls back to the built-in default rather than rejecting the whole record.
 - `FACTORY_RESET` deletes `/custom.bin` as well as `/settings.bin`.
@@ -338,7 +338,7 @@ Query or set debug mode. Same value rules, persistence, SECONDARY sync (`DEBUG_S
 
 Valid keys for `PROFILE_CUSTOM` and `PARAM_SET` (`ProfileManager::setParameter`, keys case-insensitive):
 
-Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforced identically at set time (`setParameter`), at settings load (`loadSettings`), and at custom-override load (`loadCustomOverride`). Out-of-range values are **rejected**, never clamped.
+Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforced identically at set time (`setParameter`) and at custom-override load (`loadCustomOverride`). Out-of-range values are **rejected**, never clamped.
 
 | Key | Type | Valid Range / Values | Unit |
 | --- | --- | --- | --- |
