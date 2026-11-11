@@ -228,7 +228,7 @@ stateDiagram-v2
 
 - No USER button: the role always comes from `/settings.bin`
 - The power controller starts first and drives the shared DRV2605 enable / TCA9548A reset / LED rail line (GPIO1) high
-- Hardware init runs a motor check (a presence probe); each connected motor buzzes about 0.5s. It records a result per finger (`OK`, `OPEN`, `NODRIVER` or `UNKNOWN`, reported as `INFO` `MOTP`/`MOTS`, see [BLE Protocol](BLE-Protocol#info)). It's a warning, never a fault, because auto-calibration can misreport a working motor. Fewer than 4 motors responded: `[WARN] Motor check: <n>/5 motors responded - check JST connections` on serial and a red double blink for 5s, then boot continues normally. Session patterns always play index to pinky; the thumb joins only when the PRIMARY's check found it. If the supply dipped during the probe (USB-only power), its results are discarded with `[WARN] Motor check skipped: supply dipped during probe (USB-only power?)`, every finger reads `UNKNOWN`, and the thumb sits out that boot
+- Hardware init runs a motor check (a presence probe); each connected motor buzzes about 0.5s. It records a result per finger (`OK`, `OPEN`, `NODRIVER` or `UNKNOWN`, reported as `INFO` `MOTP`/`MOTS`, see [BLE Protocol](BLE-Protocol#info)). It's a warning, never a fault, because auto-calibration can misreport a working motor. It warns when any of index to pinky reads `OPEN` or `NODRIVER`, or the thumb reads `NODRIVER`: `[WARN] Motor check: <n>/5 motors responded - check JST connections` on serial (`<n>` counts `OK` fingers) and a red double blink for 5s, then boot continues normally. An empty thumb port on a 4-tactor glove is normal and doesn't warn, and `UNKNOWN` never warns. Session patterns always play index to pinky; the thumb joins only when the PRIMARY's check found it. If the supply dipped during the probe (USB-only power), its results are discarded with `[WARN] Motor check skipped: supply dipped during probe (USB-only power?)`, every finger reads `UNKNOWN`, nothing else warns, and the thumb sits out that boot
 - With USB power present, serial prints `[POWER] USB power detected - motors still require a charged battery`
 - Power switch (GPIO3) off: motors stop, a brief orange flash, then deep sleep. About 2 seconds after the slide, the hardware cuts the 3.3 V supply and the board is fully off. Switching on again powers it up through this sequence
 - The 1MHz timebase is `esp_timer` (always running); there is no radio-anchor timestamping
@@ -240,7 +240,7 @@ stateDiagram-v2
 | Startup            | Blue   | Fast Blink   | 2 Hz (250ms on/off)  | Firmware starting                          |
 | Unconfigured       | Orange | Slow Blink   | 0.5 Hz (1s on/off)   | No role stored; send `SET_ROLE` over serial |
 | Hardware Ready     | Cyan   | Fast Blink   | 2 Hz                 | Hardware initialized, BLE starting         |
-| Motor Check Warning | Red   | Double Blink | 1.25s cycle, for 5s  | v3: fewer than 4 motors responded; boot continues normally |
+| Motor Check Warning | Red   | Double Blink | 1.25s cycle, for 5s  | v3: any of index to pinky `OPEN` or `NODRIVER`, or the thumb `NODRIVER`; boot continues normally |
 | IDLE               | Blue   | Breathe      | 2s cycle             | Advertising/scanning, no glove link        |
 | READY              | Green  | Solid        | -                    | Gloves connected                           |
 | RUNNING            | Green  | Pulse        | 1.5s cycle           | Session running (off if `THERAPY_LED_OFF`) |

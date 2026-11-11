@@ -501,7 +501,7 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 
 - No stored role: blocks with orange slow blink until `SET_ROLE` arrives over serial
 - Hardware (I2C/haptic) or BLE initialization failure: red slow blink, boot continues (after a hardware failure the BLE stage replaces it with the next color)
-- v3 motor check finds fewer than 4 motors responding: `[WARN] Motor check:` on serial and a red double blink for 5s, then boot continues normally. A warning, never a fault
+- v3 motor check finds a problem finger (any of index to pinky `OPEN` or `NODRIVER`, or the thumb `NODRIVER`): `[WARN] Motor check:` on serial and a red double blink for 5s, then boot continues normally. A warning, never a fault. An empty thumb port on a 4-tactor glove is normal, and `UNKNOWN`, including a check discarded after a supply dip, never warns
 - Boot hardware fault (no motor driver or no motor task): the glove enters ERROR after BLE init, red slow blink until reboot, sessions refused
 
 **Level 2: Recoverable Errors** (Stop or log, then continue)
