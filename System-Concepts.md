@@ -157,7 +157,7 @@ sequenceDiagram
 
     Note over P: Build macrocycle (12 events at 4 fingers, 15 at 5) at the next grid baseTime
     P->>S: MC:seq|baseTime|clockOffset|...|events
-    S->>P: MC_ACK:seq
+    S->>P: MC_ACK:seq|ts|status|margin
     Note over S: Apply offset, schedule all events on ActivationQueue
     Note over P,S: Both gloves fire each event at its absolute scheduled time (target <300µs apart)
 ```

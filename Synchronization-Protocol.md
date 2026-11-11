@@ -305,7 +305,7 @@ PRIMARY handling:
 
 - Every `MC_ACK` refreshes its SECONDARY keepalive timer.
 - Status `1` for the macrocycle it sent last: PRIMARY clears its own queued activations for it in the main loop and prints `[MACROCYCLE] SECONDARY rejected seq=N - skipping it on both gloves`, so one hand never plays alone. Pending turn-offs still run. PRIMARY queues its own events about 300 ms ahead and the ACK returns within a few connection intervals, so the skip lands before the first event. The typical cause: sync hadn't converged when the 10-second fallback (`SYNC_START_FALLBACK_MS`) started the session with offset 0, and the gloves booted more than 5 seconds apart.
-- Status `2`: no action. PRIMARY already ends the session on a critical or faulted SECONDARY.
+- Status `2`: no action. Outside a bench `TEST`, PRIMARY already ends the session on a critical or faulted SECONDARY.
 - Status `0` with a margin under 20 ms (`MACROCYCLE_ACK_LOW_MARGIN_MS`) prints `[WARN] MC_ACK seq=N margin=Mms`. Normal margins sit near 300 ms.
 - In debug mode PRIMARY prints every ACK: `[MACROCYCLE] ACK seq=N status=S margin=Mms`.
 
@@ -457,7 +457,7 @@ SyncCommand::createPongWithTimestamps(sequenceId, t2, t3); // PONG carrying T2, 
 SyncCommand::createPongWithAnchor(sequenceId, t2, t3, anchorUs); // experimental anchor form
 SyncCommand::createDebugFlash(sequenceId);
 SyncCommand::createDebugFlashWithTime(sequenceId, flashTime);
-SyncCommand::createMacrocycleAck(sequenceId);
+SyncCommand::createMacrocycleAck(sequenceId, status, marginMs); // status: MacrocycleAckStatus; marginMs signed
 ```
 
 > There is **no** `createBuzz` factory — the `BUZZ` enum value is reserved/unused. Macrocycles are serialized through `SyncCommand::serializeMacrocycle(buffer, size, macrocycle)` rather than a `create…` factory.
