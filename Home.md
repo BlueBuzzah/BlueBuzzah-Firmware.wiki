@@ -120,7 +120,7 @@ Board differences live in `include/board_config.h`, selected by the `BOARD_BLUEB
 | ---------------------------- | ------------------------ | ----------------------------------------------- |
 | LED / profile init           | Brief                    | Blue, fast blink                                |
 | Role not set                 | Until `SET_ROLE`         | Orange, slow blink                              |
-| Hardware init                | Brief                    | Cyan, fast blink (v3: red double blink for 5s if fewer than 4 motors are detected, then `ERROR`) |
+| Hardware init                | Brief                    | Cyan, fast blink (v3: red double blink for 5s if fewer than 4 motors respond, a warning; boot continues) |
 | Waiting for the other glove  | Indefinite (no timeout)  | Blue, slow breathe                              |
 | Gloves connected             | Instant                  | Solid green, plus a short index-finger buzz     |
 | PRIMARY waiting for phone    | Up to 30s                | Solid green; a session auto-starts if no phone connects (green slow pulse) |

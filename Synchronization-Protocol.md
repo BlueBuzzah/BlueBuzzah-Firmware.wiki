@@ -38,6 +38,7 @@ These glove↔glove messages are plain strings, not `SyncCommand` frames (`main.
 |---------|-----------|---------|
 | `IDENTIFY:SECONDARY` | S→P | Handshake on connect (see [BLE Protocol](BLE-Protocol#connection-model)) |
 | `GLOVE_ERROR` | S→P | Sent right after `IDENTIFY:SECONDARY`, and again with every battery check, only when the SECONDARY has a boot hardware fault (it is in `ERROR` until reboot). The PRIMARY ignores it from any link but the SECONDARY's. The PRIMARY clears the flag on every SECONDARY connect; while it is set, the PRIMARY refuses starts (`Secondary glove error`) and ends a running session (not a bench `TEST`) with `LAST_REASON:ERROR` |
+| `MOTOR_STATUS:<tokens>` | S→P | v3 only. The SECONDARY's boot motor check, one token per finger in finger order (e.g. `MOTOR_STATUS:OK,OK,OPEN,OPEN,OPEN`; tokens as in [`INFO` `MOTP`](BLE-Protocol#info)). Sent right after `IDENTIFY:SECONDARY` (after `GLOVE_ERROR` when that is sent), again with every battery check, and after a serial `MOTOR_PRESENT` while linked. The PRIMARY accepts it only from the SECONDARY's link and drops a malformed list or one with the wrong token count. It clears its copy on every SECONDARY connect and disconnect, and reports it to the app as `INFO` `MOTS`. A warning only: it never refuses or ends a session |
 | `GET_BATTERY` | P→S | Request SECONDARY battery voltage for `INFO`/`BATTERY` |
 | `BATRESPONSE:<volts>` | S→P | Reply to `GET_BATTERY`: the SECONDARY's last reading taken between pulses, `%.2f` (`0.00` before its first) |
 | `BATRESPONSE:<volts>\|<level>` | S→P | Pushed after every SECONDARY battery check taken between pulses (every 60&nbsp;s, and right after it connects) with its own battery level: `0` normal, `1` low, `2` critical. The PRIMARY refuses starts on a low SECONDARY and ends the session on a critical one |
@@ -256,7 +257,7 @@ MC:seq|baseHigh|baseLow|offHigh|offLow|dur|count|d,f,a[,fo]|d,f,a[,fo]|...
 | baseHigh / baseLow | High/low 32 bits of `baseTime` (µs, PRIMARY clock) — split to preserve full µs precision without 64-bit `printf` |
 | offHigh / offLow | High/low 32 bits of the signed `clockOffset` (µs) |
 | dur | Common motor ON duration for every event in this macrocycle (ms) |
-| count | Number of events that follow: 3 patterns × fingers in use (`FINGERS`, limited to detected motors), so 12 on v2 and 15 on v3 by default. At most `MACROCYCLE_MAX_EVENTS` (3 × motors) |
+| count | Number of events that follow: 3 patterns × fingers in use (`FINGERS`, capped at index to pinky, plus the thumb on v3 when the PRIMARY's boot motor check found it), so 12 on v2 and 15 on a v3 glove with a thumb motor by default. At most `MACROCYCLE_MAX_EVENTS` (3 × motors) |
 | d | Delta from `baseTime` to this event's activation (ms) |
 | f | SECONDARY motor index, 0 to motors − 1 (0=Index, 1=Middle, 2=Ring, 3=Pinky, 4=Thumb on v3). In non-mirrored patterns the PRIMARY plays a different finger for the same event; that index is not sent |
 | a | Amplitude percentage (0-100) |

@@ -105,19 +105,20 @@ stateDiagram-v2
 
 - LED: Blue fast blink (250ms on/off)
 - Serial starts at 115200; waits up to 3s for a USB serial host
-- Load role from `/settings.bin`. No stored role: orange slow blink, wait for `SET_ROLE:PRIMARY|SECONDARY` over serial, then reboot
+- Load role from `/settings.bin`. No stored role: orange slow blink, print the `DEVICE NOT CONFIGURED` banner and then `[READY]`, wait for `SET_ROLE:PRIMARY|SECONDARY` over serial, then reboot
 - v2: USER button (pin 7) held at boot forces SECONDARY
 
 **2. Hardware Initialization**
 
 - Initialize motors (DRV2605s behind the TCA9548A) and battery monitor
 - LED when done: Cyan fast blink (held while BLE initializes). If a part failed: red slow blink, until the BLE stage sets the next color (check serial for `[WARNING] Some hardware initialization failed`)
-- Boot hardware fault: no finger's motor driver initialized (`[ERROR] Haptic controller initialization failed`), the motor task couldn't be created (`[ERROR] Motor task creation failed`), or on v3 fewer than 4 motors were found. Boot continues, but once the state machine starts the glove enters `ERROR`: red slow blink until reboot, and sessions are refused. A battery monitor failure isn't a fault
+- Boot hardware fault: no finger's motor driver initialized (`[ERROR] Haptic controller initialization failed`), or the motor task couldn't be created (`[ERROR] Motor task creation failed`). The v3 motor check never causes one (see [v3 Differences](#v3-differences)). Boot continues, but once the state machine starts the glove enters `ERROR`: red slow blink until reboot, and sessions are refused. A battery monitor failure isn't a fault
 
 **3. BLE Initialization**
 
 - LED: Blue breathe (IDLE). Red slow blink if BLE init failed
 - Begin advertising as "BlueBuzzah"; accept connections from SECONDARY and phone
+- Serial prints `[READY]` as the last line of setup, on both boards and in both roles. The Updater waits for it before sending commands
 
 **4. SECONDARY Connects**
 
@@ -218,7 +219,7 @@ stateDiagram-v2
 
 **3. Connected**
 
-- Send `IDENTIFY:SECONDARY` to PRIMARY, then `GLOVE_ERROR` if this glove has a boot hardware fault (repeated with every battery check; the PRIMARY then refuses starts with `Secondary glove error`)
+- Send `IDENTIFY:SECONDARY` to PRIMARY, then `GLOVE_ERROR` if this glove has a boot hardware fault (repeated with every battery check; the PRIMARY then refuses starts with `Secondary glove error`), then on v3 `MOTOR_STATUS:<tokens>` with its boot motor check (also repeated with every battery check; the PRIMARY reports it to the app as `INFO` `MOTS`)
 - LED: Solid green (READY)
 - Monitor PRIMARY's PINGs; 6s without one counts as connection lost
 - Await commands from PRIMARY; LED pulses green while a session runs
@@ -227,7 +228,7 @@ stateDiagram-v2
 
 - No USER button: the role always comes from `/settings.bin`
 - The power controller starts first and drives the shared DRV2605 enable / TCA9548A reset / LED rail line (GPIO1) high
-- Hardware init runs a motor presence probe; each connected motor buzzes about 0.5s. Fewer than 4 detected: `[ERROR] Missing/failed motor(s)` on serial and a red double blink for 5s, then boot continues and the glove enters `ERROR` (red slow blink until reboot). With 4 of 5 motors, session patterns skip the missing one. If the supply dipped during the probe (USB-only power), its results are discarded with a warning
+- Hardware init runs a motor check (a presence probe); each connected motor buzzes about 0.5s. It records a result per finger (`OK`, `OPEN`, `NODRIVER` or `UNKNOWN`, reported as `INFO` `MOTP`/`MOTS`, see [BLE Protocol](BLE-Protocol#info)). It's a warning, never a fault, because auto-calibration can misreport a working motor. Fewer than 4 motors responded: `[WARN] Motor check: <n>/5 motors responded - check JST connections` on serial and a red double blink for 5s, then boot continues normally. Session patterns always play index to pinky; the thumb joins only when the PRIMARY's check found it. If the supply dipped during the probe (USB-only power), its results are discarded with `[WARN] Motor check skipped: supply dipped during probe (USB-only power?)`, every finger reads `UNKNOWN`, and the thumb sits out that boot
 - With USB power present, serial prints `[POWER] USB power detected - motors still require a charged battery`
 - Power switch (GPIO3) off: motors stop, a brief orange flash, then deep sleep. About 2 seconds after the slide, the hardware cuts the 3.3 V supply and the board is fully off. Switching on again powers it up through this sequence
 - The 1MHz timebase is `esp_timer` (always running); there is no radio-anchor timestamping
@@ -239,7 +240,7 @@ stateDiagram-v2
 | Startup            | Blue   | Fast Blink   | 2 Hz (250ms on/off)  | Firmware starting                          |
 | Unconfigured       | Orange | Slow Blink   | 0.5 Hz (1s on/off)   | No role stored; send `SET_ROLE` over serial |
 | Hardware Ready     | Cyan   | Fast Blink   | 2 Hz                 | Hardware initialized, BLE starting         |
-| Motor Check Failed | Red    | Double Blink | 1.25s cycle, for 5s  | v3: fewer than 4 motors detected           |
+| Motor Check Warning | Red   | Double Blink | 1.25s cycle, for 5s  | v3: fewer than 4 motors responded; boot continues normally |
 | IDLE               | Blue   | Breathe      | 2s cycle             | Advertising/scanning, no glove link        |
 | READY              | Green  | Solid        | -                    | Gloves connected                           |
 | RUNNING            | Green  | Pulse        | 1.5s cycle           | Session running (off if `THERAPY_LED_OFF`) |
@@ -431,14 +432,14 @@ The device has no stored role and is waiting on serial. Send `SET_ROLE:PRIMARY` 
 
 1. BLE initialization failed
 2. BLE hardware failure
-3. Boot hardware fault (`ERROR`, held until reboot): no motor driver started, the motor task failed, or on v3 fewer than 4 motors. The glove still pairs, but the phone's `SESSION_START` is refused with `Primary glove error` (or `Secondary glove error` when it's the SECONDARY) and a session doesn't auto-start
+3. Boot hardware fault (`ERROR`, held until reboot): no motor driver started or the motor task failed. The glove still pairs, but the phone's `SESSION_START` is refused with `Primary glove error` (or `Secondary glove error` when it's the SECONDARY) and a session doesn't auto-start
 
 **Solutions:**
 
 1. Check serial for `[FAILURE] BLE initialization failed`
 2. Reflash firmware: `pio run -e <env> -t upload`
-3. Check serial for initialization errors (`[ERROR] Haptic controller initialization failed`, `[ERROR] Motor task creation failed`, `[ERROR] Missing/failed motor(s)`)
-4. v3: check the motor JST connections, then power cycle
+3. Check serial for initialization errors (`[ERROR] Haptic controller initialization failed`, `[ERROR] Motor task creation failed`)
+4. v3: power cycle from a charged battery (the motor drivers need battery power)
 
 ### Purple Blinking LED
 
@@ -466,7 +467,7 @@ The device has no stored role and is waiting on serial. Send `SET_ROLE:PRIMARY` 
 1. Test motors in calibration mode
 2. Check I2C addresses (0x70 mux, 0x5A DRV2605)
 3. Check serial for SYNC errors
-4. v3: run from a charged battery (motors don't run on USB power) and check JST connections if the red double blink appeared at boot
+4. v3: run from a charged battery (motors don't run on USB power) and check JST connections if the red double blink appeared at boot (`[WARN] Motor check:` on serial; `INFO` `MOTP`/`MOTS` show which fingers didn't respond)
 
 ### Intermittent Boot Failures
 
@@ -510,7 +511,7 @@ Connection problems recover without a power cycle:
 Initialization failures are not retried. Fix the cause, then power cycle:
 
 - BLE initialization failure (red slow blink)
-- Hardware initialization failure (motors or battery monitor). A motor fault holds the glove in `ERROR` (red slow blink) until it reboots
+- Hardware initialization failure (motors or battery monitor). No motor driver or no motor task holds the glove in `ERROR` (red slow blink) until it reboots
 
 ## Related Documentation
 

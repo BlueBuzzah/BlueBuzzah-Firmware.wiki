@@ -243,7 +243,7 @@ gantt
 
 **Timing calculation** (nominal; jitter shifts each burst around its slot):
 - `Burst slot = TIME_ON + TIME_OFF = 100ms + 67ms = 167ms`
-- `Pattern = N × 167ms`, with N = fingers in use: the smaller of the profile's `FINGERS` and the motors detected at boot (668ms at 4 fingers, 835ms at 5). The 3 patterns run back-to-back.
+- `Pattern = N × 167ms`, with N = fingers in use: the smaller of the profile's `FINGERS` and the fingers patterns use: index to pinky, plus the thumb on v3 when the PRIMARY's boot motor check found it (668ms at 4 fingers, 835ms at 5). The 3 patterns run back-to-back.
 - `Relax = 2 × N × (TIME_ON + TIME_OFF)` = 1336ms at 4 fingers, 1670ms at 5.
 - Macrocycle period is fixed at `5 × N × (TIME_ON + TIME_OFF)`: 3.34s at 4 fingers, 4.175s at 5. BLE lead time doesn't change it.
 
@@ -347,7 +347,7 @@ Low battery never stops a session.
 - LED indicators for boot init failures (red slow blink) and loss of the peer glove (purple)
 - Graceful degradation when possible: boot continues after a hardware init failure, and a session starts if sync is slow to converge, playing nothing until it does
 - A failed BLE init needs a restart
-- A boot hardware fault (no motor driver, no motor task, or on v3 fewer than 4 motors) puts the glove in `ERROR`: red slow blink until reboot, motors off. Sessions and auto-start are refused while either glove is in `ERROR` (`Primary glove error` / `Secondary glove error`); a faulty SECONDARY reports it with `GLOVE_ERROR` when it connects
+- A boot hardware fault (no motor driver or no motor task) puts the glove in `ERROR`: red slow blink until reboot, motors off. Sessions and auto-start are refused while either glove is in `ERROR` (`Primary glove error` / `Secondary glove error`); a faulty SECONDARY reports it with `GLOVE_ERROR` when it connects
 
 ## Related Documentation
 
