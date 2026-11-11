@@ -61,7 +61,7 @@ flowchart TB
 **Command-Driven Architecture** keeps clock drift from accumulating:
 
 - PRIMARY explicitly commands SECONDARY for every motor activation
-- Every `MC` message carries a fresh clock offset, so clock agreement only has to hold for one macrocycle (a few seconds); PING/PONG keeps tracking offset and drift for the whole session
+- Every `MC` message carries a fresh clock offset, so clock agreement only has to hold for one macrocycle (a few seconds); PING/PONG keeps the offset current, following crystal drift, for the whole session
 - SECONDARY halts immediately if PRIMARY connection lost (safety)
 
 ### Unified Codebase
