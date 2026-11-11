@@ -349,7 +349,7 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 > [!IMPORTANT]
 > `TYPE`, `FREQ`, and `PATTERN` are accepted by `ProfileManager::setParameter` but rejected by the `PROFILE_CUSTOM`/`PARAM_SET` handlers whenever Custom is the active profile — and Custom is the only editable profile. In practice this means **they cannot be set over BLE at all**. They are listed here because they still appear in `PROFILE_GET` output.
 >
-> `FREQ` in particular is inert: the profile field is stored and reported, but never reaches the DRV2605. Burst frequency is 250 Hz for every profile; no built-in profile randomizes it.
+> `FREQ` in particular is inert: the profile field is stored and reported, but never reaches the DRV2605. Burst frequency is 250 Hz for every profile.
 
 > [!NOTE]
 > `AMPMIN` and `AMPMAX` are cross-checked against each other. Because keys are applied **in order**, a client moving the whole amplitude window must order its writes so the window is widened first — e.g. going from 30/70 to 80/100, send `AMPMAX:100` before `AMPMIN:80`, otherwise `AMPMIN:80` is rejected against the still-stored max of 70. Every valid target pair is reachable in two writes, but only in the correct order.
@@ -374,7 +374,7 @@ Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforce
 | 5 | `gentle` | Gentle — lower amplitude | 250 | 80/87 | 15% | 30–70 | 60 min | sequential | yes |
 | 6 | `quick_test` | Quick test — 5 minutes | 250 | 100/67 | 23.5% | 50–100 | 5 min | rndp | yes |
 
-Profile 4 is the only profile `PROFILE_CUSTOM` and `PARAM_SET` will edit; the values above are its first-use defaults, restored by `FACTORY_RESET`. Custom's defaults match Regular vCR. Burst frequency is 250 Hz on every profile; none randomizes it. Every profile's `FINGERS` defaults to the board's motor count (4 on v2, 5 on v3).
+Profile 4 is the only profile `PROFILE_CUSTOM` and `PARAM_SET` will edit; the values above are its first-use defaults, restored by `FACTORY_RESET`. Custom's defaults match Regular vCR. Burst frequency is 250 Hz on every profile. Every profile's `FINGERS` defaults to the board's motor count (4 on v2, 5 on v3).
 
 `SESSION_START` drives each profile's configured `AMP` range: a session runs at a fixed amplitude when min and max are equal, and randomises per burst within the range otherwise.
 

@@ -260,9 +260,9 @@ gantt
 | 5   | Gentle      | 15%    | Yes    | Lower amplitude (30-70%), sequential           |
 | 6   | Quick Test  | 23.5%  | Yes    | 5-minute session for testing                   |
 
-### Frequency Randomization
+### Motor Frequency
 
-No built-in profile randomizes motor frequency: every profile runs at 250 Hz. The firmware can still randomize it per finger, per pattern (210-255 Hz in 5 Hz steps, like the original firmware's `randrange(210, 260, 5)`), with each burst's frequency carried in the macrocycle so both gloves match.
+Every profile runs at 250 Hz, with each burst's frequency carried in the macrocycle so both gloves match.
 
 ### Custom Parameters
 
