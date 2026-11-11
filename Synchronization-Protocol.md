@@ -272,12 +272,12 @@ Macrocycle seq 1, `baseTime` = 5050000µs, offset +12345µs, 100ms ON per event,
 
 ### Rejected and Skipped Macrocycles
 
-- SECONDARY discards the whole frame when `count` is 0 or exceeds `MACROCYCLE_MAX_EVENTS` (12 on v2, 15 on v3), when fewer events follow than `count` says, or when anything follows the last event. A discarded frame plays nothing and gets no `MC_ACK`.
+- SECONDARY discards the whole frame when `count` is 0 or exceeds `MACROCYCLE_MAX_EVENTS` (12 on v2, 15 on v3), when fewer events follow than `count` says, or when anything follows the last event. A discarded frame plays nothing and is acknowledged with status `1` (rejected) when its `seq` is still readable, so PRIMARY skips it too.
 - A frame that parses but whose `baseTime + offset` lands more than 5 seconds from the SECONDARY's clock plays nothing. It is acknowledged with status `1` (rejected), and PRIMARY skips that macrocycle too (see [MACROCYCLE_ACK](#macrocycle_ack)).
 - A SECONDARY in `CRITICAL_BATTERY` or `ERROR` acknowledges each frame with status `2` (refused) but plays nothing, until the PRIMARY ends the session.
 - Individual events with amplitude 0 or a finger index ≥ the SECONDARY's motor count are skipped; the rest of the frame plays.
-- Individual events already more than 5 ms past their time when the frame arrives (`MACROCYCLE_LATE_EVENT_TOLERANCE_US`) are dropped, never played late; the rest of the frame plays. The SECONDARY prints one `[MACROCYCLE] Dropped N late events` line and still sends `MC_ACK` with status `0`. Either glove's motor task also drops an activation that is that late when its turn comes, for example after a `loop()` stall, and the glove prints `[MOTOR_TASK] Dropped N late activations`. PRIMARY never plays a late macrocycle either: it skips whole grid periods instead.
-- If PRIMARY can't queue a macrocycle for the SECONDARY (serialization fails or the BLE TX queue refuses it), or the SECONDARY rejects it, PRIMARY skips that macrocycle locally too, so one hand never plays alone.
+- Individual events already more than 5 ms past their time when the frame arrives (`MACROCYCLE_LATE_EVENT_TOLERANCE_US`) are dropped, never played late; the rest of the frame plays. The SECONDARY prints one `[MACROCYCLE] Dropped N late events` line and still sends `MC_ACK` with status `0`, or status `1` when no event is left to play. Either glove's motor task also drops an activation that is that late when its turn comes, for example after a `loop()` stall, and the glove prints `[MOTOR_TASK] Dropped N late activations`. PRIMARY never plays a late macrocycle either: it skips whole grid periods instead.
+- If PRIMARY can't queue a macrocycle for the SECONDARY (serialization fails or the BLE TX queue refuses it), or the SECONDARY rejects it (or refuses it, outside a bench `TEST`), PRIMARY skips that macrocycle locally too, so one hand never plays alone.
 - On both gloves, a new macrocycle replaces any activations still queued from the previous one. Pending turn-offs still run, so a motor that is on always stops. A frame whose events are all dropped replaces nothing.
 
 ### MACROCYCLE_ACK
@@ -291,21 +291,23 @@ MC_ACK:seq|<micros>|<status>|<marginMs>
 | seq | The `MC` frame's sequence number |
 | micros | The ACK's construction time (`getMicros()`); PRIMARY ignores it |
 | status | What the SECONDARY did with the frame (see below) |
-| marginMs | Signed milliseconds from the SECONDARY's receipt of the `MC` frame (its BLE rx timestamp) to the earliest event it scheduled. `0` when status isn't `0`, and when no event was scheduled |
+| marginMs | Signed milliseconds from the moment the SECONDARY stages the complete `MC` frame to the frame's first valid event. Negative when that event was already late and dropped. `0` when status isn't `0` |
 
 | Status | Meaning |
 |--------|---------|
-| `0` | Scheduled. Also sent, with margin `0`, when every event was dropped as late or invalid |
-| `1` | Rejected: the frame's `baseTime + offset` is more than 5 seconds from the SECONDARY's clock. Nothing plays |
+| `0` | Scheduled: at least one event will play |
+| `1` | Rejected, nothing plays: the frame's `baseTime + offset` is more than 5 seconds from the SECONDARY's clock, every event was dropped as late or invalid, or the frame failed to parse |
 | `2` | Refused: the SECONDARY is in `CRITICAL_BATTERY` or `ERROR`. Nothing plays |
 
-A frame that fails to parse gets no `MC_ACK`.
+A frame that fails to parse gets status `1` if its `seq` field is still readable, and no `MC_ACK` otherwise.
 
 PRIMARY handling:
 
-- Every `MC_ACK` refreshes its SECONDARY keepalive timer.
-- Status `1` for the macrocycle it sent last: PRIMARY clears its own queued activations for it in the main loop and prints `[MACROCYCLE] SECONDARY rejected seq=N - skipping it on both gloves`, so one hand never plays alone. Pending turn-offs still run. PRIMARY queues its own events about 300 ms ahead and the ACK returns within a few connection intervals, so the skip lands before the first event. The typical cause: sync hadn't converged when the 10-second fallback (`SYNC_START_FALLBACK_MS`) started the session with offset 0, and the gloves booted more than 5 seconds apart.
-- Status `2`: no action. Outside a bench `TEST`, PRIMARY already ends the session on a critical or faulted SECONDARY.
+- An `MC_ACK` that doesn't come from the SECONDARY connection is ignored.
+- Every other `MC_ACK` refreshes its SECONDARY keepalive timer.
+- Status `1` for the macrocycle it sent last: PRIMARY clears its own queued activations for it in the main loop and prints `[MACROCYCLE] SECONDARY rejected seq=N - skipping it on both gloves`, so one hand never plays alone. Pending turn-offs still run. PRIMARY queues its own events about 300 ms ahead and the ACK returns within a few connection intervals, so the skip normally lands before the first event. If the ACK arrives after the first event's time, PRIMARY drops the rest of the macrocycle and prints `[WARN] SECONDARY rejected seq=N after it started - dropping the rest of it`. If the next macrocycle has already gone out, nothing is cleared and it prints `[WARN] SECONDARY rejected seq=N too late to skip - it played on this glove only`. The typical cause: sync hadn't converged when the 10-second fallback (`SYNC_START_FALLBACK_MS`) started the session with offset 0, and the gloves booted more than 5 seconds apart.
+- 5 status `1` ACKs in a row (`MACROCYCLE_REJECT_LIMIT`): PRIMARY prints `[ERROR] SECONDARY rejected 5 macrocycles in a row - stopping therapy` and ends the session with reason `ERROR`, since neither glove is playing. A bench `TEST` just stops. Any status `0` resets the count.
+- Status `2`: handled like status `1`, with `refused` in the log line, but it never counts toward the limit: PRIMARY already ends the session on a critical or faulted SECONDARY. During a bench `TEST` there is no action and the PRIMARY keeps playing.
 - Status `0` with a margin under 20 ms (`MACROCYCLE_ACK_LOW_MARGIN_MS`) prints `[WARN] MC_ACK seq=N margin=Mms`. Normal margins sit near 300 ms.
 - In debug mode PRIMARY prints every ACK: `[MACROCYCLE] ACK seq=N status=S margin=Mms`.
 
