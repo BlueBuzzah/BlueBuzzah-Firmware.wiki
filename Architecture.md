@@ -291,7 +291,8 @@ switch (_patternType) {
 ```cpp
 void onStateChange(const StateTransition& transition) {
     applyLed();  // LED from the new state and this glove's battery level
-    // ... then motor stops for ERROR, CRITICAL_BATTERY, CONNECTION_LOST
+    // ... then motor stops for ERROR and CRITICAL_BATTERY; CONNECTION_LOST
+    // leaves the stop to loop(), since it can run on the BLE callback
 }
 
 stateMachine.onStateChange(onStateChange);
