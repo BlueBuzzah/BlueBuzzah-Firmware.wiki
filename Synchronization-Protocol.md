@@ -204,11 +204,9 @@ After sync has converged, each maintenance sample passes three gates in order be
 | Lucky-packet | RTT ≤ minRTT + 10ms | Select low-jitter packets where the PTP symmetry assumption holds; the tracked `minRTT` decays up 200µs/sample to adapt if the link degrades |
 | Innovation gate | jump ≤ 5ms, else reject | Reject transient jumps; after 5 consecutive rejections, the next jumping sample **hard re-anchors** the offset to its value (treated as a genuine clock step) |
 
-Drift rate is measured over a dedicated ≥500ms wall-time window (separate `_driftAnchor` pair) so the faster 4Hz in-session cadence cannot starve drift estimation of a long-enough interval.
-
 ### EMA Smoothing
 
-Clock offset uses slow EMA (α = 0.1) for stability:
+Clock offset uses slow EMA (α = 0.1) for stability, and the EMA follows crystal drift between the gloves:
 - Requires 5 valid samples before sync considered reliable
 - Outliers >5ms from smoothed value are rejected
 
@@ -236,38 +234,11 @@ When BLE PHY upgrades (1M → 2M), RTT characteristics change significantly:
 
 On v2 the firmware detects PHY changes via the SoftDevice's `BLE_GAP_EVT_PHY_UPDATE` and:
 1. Resets RTT latency statistics
-2. Resets path asymmetry tracking
-3. Conditionally resets clock sync if few samples collected
+2. Conditionally resets clock sync if few samples collected
 
 Only PHY changes on the glove link count; a phone PHY change is ignored. If sync is reset, PINGs run at the 70ms acquire cadence until it is valid again, so it reconverges in ~350ms.
 
 v3 has no PHY-change hook: NimBLE negotiates 2M at connect, before sync traffic starts.
-
-## Path Asymmetry Tracking
-
-Path asymmetry occurs when PRIMARY handles multiple BLE connections (phone + SECONDARY), causing different latencies on outbound vs return paths.
-
-### Measurement
-
-```cpp
-asymmetry = (T2 - T1) - (T4 - T3)  // Outbound minus return
-```
-
-- **Positive asymmetry**: Outbound path slower
-- **Negative asymmetry**: Return path slower
-
-### Configuration
-
-| Constant | Value | Description |
-|----------|-------|-------------|
-| `SYNC_ASYMMETRY_CORRECTION_ENABLED` | 0 | Measurement only; nothing reads this flag |
-| `SYNC_ASYMMETRY_MIN_SAMPLES` | 10 | Samples before `GET_SYNC_STATS` reports "Correction Ready" |
-| `SYNC_ASYMMETRY_STABLE_VARIANCE_US` | 3000 | Variance below which `GET_SYNC_STATS` reports "Correction Ready" |
-| `SYNC_ASYMMETRY_MAX_CORRECTION_US` | 20000 | Maximum correction cap (not referenced) |
-
-### Current Status
-
-Measurement and logging only: asymmetry values appear in debug output and the `GET_SYNC_STATS` serial report but are not applied to the offset calculation. No correction path exists, so setting `SYNC_ASYMMETRY_CORRECTION_ENABLED` to 1 changes nothing.
 
 ## MACROCYCLE Command
 
@@ -364,12 +335,12 @@ PRIMARY runs the mirror check only while a session is active (including paused):
 
 After a brief disconnect, PRIMARY reuses its last clock offset instead of collecting 5 fresh samples. The SECONDARY keeps no sync state of its own: it applies whatever offset each `MC` carries.
 
-1. Once sync is valid, every sample that passes the maintenance gates updates PRIMARY's cached offset and drift rate.
-2. When the SECONDARY reconnects within 15 seconds of the last cached sample (`SYNC_WARM_START_VALIDITY_MS`), PRIMARY projects the cached offset forward using the cached drift rate (capped at ±100 ppm) and enters warm-start mode. An older cache means a cold start.
-3. Each new sample within 5ms (`SYNC_WARM_START_TOLERANCE_US`) of the projection counts as a confirmation. After 3 (`SYNC_WARM_START_MIN_SAMPLES`, ~210ms at 70ms PINGs) sync is valid.
+1. Once sync is valid, every sample that passes the maintenance gates updates PRIMARY's cached offset.
+2. When the SECONDARY reconnects within 15 seconds of the last cached sample (`SYNC_WARM_START_VALIDITY_MS`), PRIMARY seeds the offset with the cached value and enters warm-start mode. An older cache means a cold start.
+3. Each new sample within 5ms (`SYNC_WARM_START_TOLERANCE_US`) of the cached offset counts as a confirmation. After 3 (`SYNC_WARM_START_MIN_SAMPLES`, ~210ms at 70ms PINGs) sync is valid.
 4. A single sample more than 5ms off aborts warm start and discards the cache; sync then needs the normal 5 samples. This is what happens when the SECONDARY rebooted, because its clock restarted from zero.
 
-Macrocycles sent before the first confirmation carry offset 0. From the first confirmation on, they carry the projected offset. `SESSION_START` still answers `ERROR:Sync not ready` until all 3 confirmations arrive.
+Macrocycles sent before the first confirmation carry offset 0. From the first confirmation on, they carry the cached offset. `SESSION_START` still answers `ERROR:Sync not ready` until all 3 confirmations arrive.
 
 ## Session Control Commands
 
@@ -411,13 +382,13 @@ The `SimpleSyncProtocol` class (PRIMARY side) keeps the PTP offset. PRIMARY stam
 
 ```cpp
 // PRIMARY, per macrocycle (main.cpp onSendMacrocycle)
-mc.clockOffset = syncProtocol.getCorrectedOffset();  // median/EMA offset + drift correction
+mc.clockOffset = syncProtocol.getCorrectedOffset();  // median/EMA offset
 
 // SECONDARY, on receipt
 uint64_t localBaseTime = mc.baseTime + mc.clockOffset;
 ```
 
-`getCorrectedOffset()` extrapolates drift since the last accepted sample (drift capped at ±100 ppm, elapsed time capped at 10 s) and returns 0 until sync is valid or a warm start has its first confirmation. The older `calculateOffset()` / `applyCompensation()` helpers are not used on the pattern path.
+`getCorrectedOffset()` returns the filtered offset (median, then EMA), with no extrapolation between samples. It returns 0 until sync is valid or a warm start has its first confirmation. The older `calculateOffset()` / `applyCompensation()` helpers are not used on the pattern path.
 
 ### Offset Usage
 
