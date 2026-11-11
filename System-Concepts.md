@@ -345,7 +345,7 @@ Low battery never stops a session.
 ### Error Recovery
 
 - LED indicators for boot init failures (red slow blink) and loss of the peer glove (purple)
-- Graceful degradation when possible: boot continues after a hardware init failure, and a session starts with degraded timing if sync never converges
+- Graceful degradation when possible: boot continues after a hardware init failure, and a session starts if sync is slow to converge, playing nothing until it does
 - A failed BLE init needs a restart
 - A boot hardware fault (no motor driver, no motor task, or on v3 fewer than 4 motors) puts the glove in `ERROR`: red slow blink until reboot, motors off. Sessions and auto-start are refused while either glove is in `ERROR` (`Primary glove error` / `Secondary glove error`); a faulty SECONDARY reports it with `GLOVE_ERROR` when it connects
 

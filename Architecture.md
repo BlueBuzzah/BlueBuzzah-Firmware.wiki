@@ -527,7 +527,7 @@ snprintf(msg, sizeof(msg), "SYNC:%lu", timestamp);
 | Keepalive (PRIMARY, during a session) | 6s | Send STOP_SESSION, stop the session and motors |
 | BLE supervision | 6s | Link drop, stop the session on both gloves |
 | CONNECTION_LOST | 30s | Return to IDLE (reconnect continues) |
-| SESSION_START before sync converged | 10s after SECONDARY connects | Start anyway with degraded timing (until then `Sync not ready`) |
+| SESSION_START before sync converged | 10s after SECONDARY connects | Start anyway (until then `Sync not ready`); both gloves stay silent until sync is valid, and 5 skipped macrocycles in a row end the session |
 | SECONDARY battery query | 1s | Report 0 |
 
 ## Hardware Reference
