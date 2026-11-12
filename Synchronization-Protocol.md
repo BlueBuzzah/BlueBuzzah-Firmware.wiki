@@ -209,7 +209,7 @@ After sync has converged, each maintenance sample passes three gates in order be
 
 Clock offset uses slow EMA (α = 0.1) for stability, and the EMA follows crystal drift between the gloves:
 - Requires 5 valid samples before sync considered reliable
-- Outliers >5ms from smoothed value are rejected
+- Offset jumps >5ms from the smoothed value are rejected until they persist (see the maintenance gates above)
 
 ## Connection-Anchor Timestamping (Experimental)
 

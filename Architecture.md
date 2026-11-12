@@ -76,6 +76,9 @@ BlueBuzzah-Firmware/
 │   ├── platform.h             # Critical sections, barriers, reset, RTOS headers
 │   ├── config.h               # Shared constants, BLE/sync tuning, PARAM_* bounds
 │   ├── types.h                # Enums, structs, macrocycle format
+│   ├── drive_math.h           # Battery percent curve, amplitude-to-RTP, LRA period math
+│   ├── motor_check.h          # Boot motor check tokens and per-finger warning rule
+│   ├── motor_check_info.h     # INFO MOTP/MOTS emission
 │   ├── internal_messages.h    # Glove-to-glove prefixes the menu must ignore
 │   ├── hardware.h             # HapticController, BatteryMonitor, LEDController
 │   ├── vbat_estimator.h       # Battery voltage from DRV2605 VBAT register (v3)
@@ -100,7 +103,7 @@ BlueBuzzah-Firmware/
 │   ├── fs_backend_{nrf52,esp32,mock}.cpp       # InternalFS / LittleFS / in-memory
 │   ├── power_controller_{nrf52,esp32}.cpp      # No-op / v3 power path
 │   └── [other module implementations]
-├── scripts/                    # package_penta.py (v3 release package)
+├── scripts/                    # package_penta.py (v3 release package), coverage and sync-skew helpers
 └── test/                       # Unit tests (Unity framework)
 ```
 

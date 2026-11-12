@@ -116,12 +116,15 @@ Recv: CMD:INFO
       HW:v2
       MOTORS:4
       PROFILE:1:regular_vcr
-      BATP:3.72
-      BATS:3.68
+      BATP:3.92
+      BATLP:NORMAL
+      SECONDARY:1
+      BATS:3.88
+      BATLS:NORMAL
       STATUS:IDLE
 ```
 
-v3 reports `HW:v3` and `MOTORS:5`. `BATS` is `0.00` when no SECONDARY is connected.
+v3 reports `HW:v3` and `MOTORS:5`. `BATS` is `0.00` (and `SECONDARY` is `0`) when no SECONDARY is connected.
 
 If the gloves were solid green for 30s before the phone connected, a session has already auto-started (`STATUS:RUNNING`). Send `SESSION_STOP` before steps 7 and 8; calibration and profile loading are refused during a session.
 
@@ -173,9 +176,10 @@ Recv: CMD:SESSION_START
       SESSION_STATUS:RUNNING
       ELAPSED:0
       TOTAL:7200
+      SESSION_ID:184467
 ```
 
-Right after the gloves connect, `SESSION_START` may return `ERROR:Sync not ready` while clock sync converges (well under a second normally). Retry.
+`SESSION_START` is refused with `ERROR:Secondary not connected` until the SECONDARY is linked. Right after the gloves connect, it may return `ERROR:Sync not ready` while clock sync converges (well under a second normally). Retry.
 
 **Available Profiles**:
 

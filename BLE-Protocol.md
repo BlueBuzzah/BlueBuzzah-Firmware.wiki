@@ -173,7 +173,7 @@ Recv: STATUS:REBOOTING\nPROFILE:noisy_vcr\n\x04
 
 - After the response the firmware drains its TX queue (≤ 300 ms), disconnects every link, and resets. The app should start reconnecting as soon as it sees `STATUS:REBOOTING` (~3 s until the glove advertises again).
 - Rejected while a session is active — `RUNNING`, `PAUSED`, or `LOW_BATTERY` (`isActiveState()`, matching [Session States](#session-states)). The session must be stopped first.
-- Errors: `ERROR:Profile ID required` · `ERROR:Profile manager not available` · `ERROR:Invalid profile ID` · `ERROR:Session must be stopped before loading a profile`
+- Errors: `ERROR:Profile ID required` · `ERROR:Profile manager not available` · `ERROR:Session must be stopped before loading a profile` · `ERROR:Invalid profile ID`
 
 ### PROFILE_GET
 
@@ -181,7 +181,7 @@ Returns the currently loaded profile's parameters. No arguments.
 
 ```
 Send: PROFILE_GET\x04
-Recv: TYPE:LRA\nFREQ:250\nON:100.0\nOFF:67.0\nSESSION:120\nAMPMIN:100\nAMPMAX:100\nPATTERN:rndp\nMIRROR:1\nJITTER:23.5\nFINGERS:4\n\x04
+Recv: TYPE:LRA\nFREQ:250\nON:100.0\nOFF:67.0\nSESSION:120\nAMPMIN:100\nAMPMAX:100\nPATTERN:rndp\nMIRROR:0\nJITTER:0.0\nFINGERS:4\n\x04
 ```
 
 - `ON`/`OFF` are **milliseconds** (`%.1f`), `SESSION` is minutes, `JITTER` is percent (`%.1f`), `MIRROR` is `0`/`1`.
@@ -338,7 +338,7 @@ Query or set debug mode. Same value rules, persistence, SECONDARY sync (`DEBUG_S
 
 Valid keys for `PROFILE_CUSTOM` and `PARAM_SET` (`ProfileManager::setParameter`, keys case-insensitive):
 
-Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforced identically at set time (`setParameter`) and at custom-override load (`loadCustomOverride`). Out-of-range values are **rejected**, never clamped.
+Bounds are defined once as `PARAM_*` constants in `include/config.h` and enforced identically at set time (`setParameter`) and at custom-override load (`loadCustomOverride`). Out-of-range values are **rejected**, never clamped; `ON`, `OFF` and `JITTER` also reject non-finite values (`nan`, `inf`) the same way (`PROFILE_CUSTOM` answers `Invalid parameter: <KEY>`, `PARAM_SET` the out-of-range error).
 
 | Key | Type | Valid Range / Values | Unit |
 | --- | --- | --- | --- |
