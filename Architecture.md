@@ -87,7 +87,7 @@ BlueBuzzah-Firmware/
 │   ├── ble_manager.h          # BLEManager API (backend chosen per board)
 │   ├── sync_protocol.h        # PING/PONG, clock sync, MACROCYCLE serialization
 │   ├── hires_clock.h          # 1MHz timebase (TIMER4 + HFXO on v2, esp_timer on v3)
-│   ├── radio_anchor.h         # Radio-event anchor timestamping (experimental, v2 only)
+│   ├── radio_anchor.h         # Radio-event anchor timestamping (v2 only)
 │   ├── activation_queue.h     # Scheduled motor events for the FreeRTOS motor task
 │   ├── motor_event_buffer.h   # Lock-free staging buffer (BLE callback -> loop)
 │   ├── deferred_queue.h       # ISR-safe work queue
@@ -120,7 +120,7 @@ BlueBuzzah-Firmware/
 | `activation_queue` | Motor event scheduling (FreeRTOS motor task) | Infrastructure |
 | `motor_event_buffer`, `deferred_queue` | Hand-off from BLE callbacks to loop (no I2C in callbacks) | Infrastructure |
 | `hires_clock`     | 1MHz timebase (TIMER4 + HFXO on v2, `esp_timer` on v3) | Infrastructure |
-| `radio_anchor`    | Radio-event anchor timestamping (experimental; inert stubs on v3) | Infrastructure |
+| `radio_anchor`    | Radio-event anchor timestamping (inert stubs on v3) | Infrastructure |
 | `latency_metrics` | Runtime latency and sync quality reporting | Infrastructure |
 | `ble_manager_nrf52` / `ble_manager_esp32` | BLE radio, connections (same `BLEManager` API) | Infrastructure |
 | `hardware`        | Motor control, battery, LED, I2C mux | Infrastructure |

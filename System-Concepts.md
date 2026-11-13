@@ -90,7 +90,7 @@ The key challenge: Both hands must feel simultaneous stimulation.
 | Human perception threshold | 20-40ms                               |
 | Published vCR protocols    | <50ms                                 |
 | BlueBuzzah (default build) | **<300µs** average, <1ms P95 (target; hardware validation pending) |
-| BlueBuzzah (connection-anchor timestamping, v2 only, experimental and off by default) | **<50µs** average, <200µs P95 (target) |
+| BlueBuzzah (connection-anchor timestamping, v2 only, on by default) | **<50µs** average, <200µs P95 (target) |
 
 > **Validation**: The system runs on a 1MHz hardware timebase (TIMER4 + HFXO on v2, `esp_timer` on v3); accuracy against that timebase is pending hardware validation — see `docs/SYNC_VALIDATION.md` in the firmware repo.
 

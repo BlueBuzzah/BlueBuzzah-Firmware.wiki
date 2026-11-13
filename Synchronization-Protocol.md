@@ -78,7 +78,7 @@ MC_ACK:7|5050120|0|287
 
 > `serialize()` **always** emits the `seq|timestamp` pair. The timestamp is the message's **construction time** (`getMicros()`, microseconds since boot, set by the `SyncCommand` constructor) — it is **not** `0` at runtime. `createPingWithT1` overrides it with T1; for messages that don't use it (`PONG`, `MC_ACK`, session control) the receiver ignores the field, but it still carries a construction-time value. It is always the plain decimal microsecond value, at any uptime.
 >
-> `PING:5|1000000` carries T1 in the timestamp field. In `PONG:5|1000550|1000500|1000600` the first field is the PONG's construction time (ignored by the PTP math); T2 and T3 follow as positional data values, plus two more anchor values when [connection-anchor timestamping](#connection-anchor-timestamping-experimental) is enabled. T1/T3 are stamped at BLE-stack handoff, not at message creation — see [Transmit Timestamping](#transmit-timestamping). The `MC` macrocycle format is separate and has no `timestamp` field (see [MACROCYCLE Command](#macrocycle-command)).
+> `PING:5|1000000` carries T1 in the timestamp field. In `PONG:5|1000550|1000500|1000600` the first field is the PONG's construction time (ignored by the PTP math); T2 and T3 follow as positional data values, plus two more anchor values when [connection-anchor timestamping](#connection-anchor-timestamping) is enabled. T1/T3 are stamped at BLE-stack handoff, not at message creation — see [Transmit Timestamping](#transmit-timestamping). The `MC` macrocycle format is separate and has no `timestamp` field (see [MACROCYCLE Command](#macrocycle-command)).
 
 ## PING/PONG Latency Measurement
 
@@ -211,9 +211,9 @@ Clock offset uses slow EMA (α = 0.1) for stability, and the EMA follows crystal
 - Requires 5 valid samples before sync considered reliable
 - Offset jumps >5ms from the smoothed value are rejected until they persist (see the maintenance gates above)
 
-## Connection-Anchor Timestamping (Experimental)
+## Connection-Anchor Timestamping
 
-> **Status:** Off by default (`SYNC_ANCHOR_TIMESTAMPING_ENABLED = 0`). **v2 (nRF52) only**: the radio notifications are a SoftDevice feature, and on v3 `radio_anchor` is a stub that never finds an anchor, so the SECONDARY sends plain PONGs and sync stays on PTP. PRIMARY parses every PONG form regardless of the flag, so a flag mismatch between gloves only means PTP is used.
+> **Status:** On by default on v2, off on v3 (`SYNC_ANCHOR_TIMESTAMPING_ENABLED`). **v2 (nRF52) only**: the radio notifications are a SoftDevice feature, and on v3 `radio_anchor` is a stub that never finds an anchor, so the SECONDARY sends plain PONGs and sync stays on PTP. PRIMARY parses every PONG form regardless of the flag, so a flag mismatch between gloves only means PTP is used.
 
 Instead of inferring offset from round-trip timing, each glove hardware-timestamps the *same* BLE connection event and compares the two readings directly, sidestepping path-asymmetry error.
 
@@ -458,7 +458,7 @@ SyncCommand::createPing(sequenceId);                       // PING without times
 SyncCommand::createPingWithT1(sequenceId, t1);             // PING carrying T1
 SyncCommand::createPong(sequenceId);                       // PONG without timestamps
 SyncCommand::createPongWithTimestamps(sequenceId, t2, t3); // PONG carrying T2, T3
-SyncCommand::createPongWithAnchor(sequenceId, t2, t3, anchorUs); // experimental anchor form
+SyncCommand::createPongWithAnchor(sequenceId, t2, t3, anchorUs); // anchor form
 SyncCommand::createDebugFlash(sequenceId);
 SyncCommand::createDebugFlashWithTime(sequenceId, flashTime);
 SyncCommand::createMacrocycleAck(sequenceId, status, marginMs); // status: MacrocycleAckStatus; marginMs signed
