@@ -220,9 +220,11 @@ Instead of inferring offset from round-trip timing, each glove hardware-timestam
 - A radio-notification ISR (SWI1, priority 2) fires ~800µs before each connection event and records the local `getMicros()` value into a 16-slot ring (`radio_anchor` module).
 - SECONDARY attaches its most recent rx anchor to the PONG using a **6-data-field** wire format (`createPongWithAnchor`): `T2High|T2Low|T3High|T3Low|AnchorHigh|AnchorLow`. PRIMARY detects it via the presence of data field 4; the plain 2- and 4-field PONGs fall back to PTP.
 - PRIMARY pairs that anchor with its own anchor of the same event and computes `anchorOffset = secondaryAnchor − primaryAnchor − SYNC_ANCHOR_BIAS_US`.
-- Once sync is valid, a pre-filter rejects anchor pairs deviating > 1.5ms (`SYNC_ANCHOR_PREFILTER_US`) from the current offset (`getMedianOffset()`), falling back to PTP for that sample.
+- PRIMARY's first anchor after the PING handoff is sometimes the wrong event: a PING handed to the radio inside the ~800µs notification lead is paired with the next event, so the offset comes out a whole number of connection intervals off. Each anchor offset is therefore **snapped**, in whole intervals, to a coarse reference: the median of the last 7 PTP offsets, each corrected by `+ interval − RTT/2` (the PONG takes one interval, the PING less). A snapped offset within 750µs (`SYNC_ANCHOR_SNAP_TOLERANCE_US`) of the reference is used. Otherwise, or when there is no anchor, the reference itself is the sample. Exchanges that arrive before the reference exists are skipped during initial sync.
 
-`SYNC_ANCHOR_BIAS_US` is a bench-calibration constant (default 0) for central-vs-peripheral timing asymmetry and must be characterized on hardware before the path is enabled. Dual-link PRIMARY (phone + SECONDARY) can suppress or mis-pair anchors; use with caution.
+`SYNC_ANCHOR_BIAS_US` (50µs) is the central-vs-peripheral timing constant measured on v2 with a logic analyzer. With a phone connected, PRIMARY's anchor ring also holds phone-link and advertising events. Those aren't a whole number of glove-link intervals off, so the snap tolerance rejects them and the reference is used for that sample.
+
+The radio notifications must be configured before PRIMARY starts advertising, so `BLEManager::begin()` starts them ahead of the role setup. The boot log reports `[SYNC] Radio-anchor timestamping active`, or `radio-anchor init failed - PTP-only sync`.
 
 ## PHY Change Detection
 
